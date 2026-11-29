@@ -564,6 +564,8 @@ struct buc_iterator_t {
 
 
 struct Bucketer_t {
+    std::atomic<unsigned long> diagnostic_batches{0};
+    std::atomic<long> diagnostic_saturation_deficit{-1};
     typedef buc_traits_t traits;
     static constexpr int32_t flag_final = 0x1;
     static constexpr int32_t flag_stuck = 0x2;
@@ -668,6 +670,10 @@ struct Bucketer_t {
 };
 
 struct Reducer_t {
+    std::atomic<unsigned long> diagnostic_buckets{0};
+    std::atomic<unsigned long> diagnostic_filter_input{0};
+    std::atomic<unsigned long> diagnostic_filter_output{0};
+    std::atomic<unsigned long> diagnostic_gpu_duplicates{0};
     typedef red_traits_t traits;
     static constexpr int32_t flag_stop     = 0x1;
     static constexpr int32_t flag_stop_now = 0x2;

@@ -4,6 +4,7 @@
 #include <mpi.h>
 #endif
 #include <filesystem>
+#include <climits>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -11,6 +12,8 @@
 #define main bgj_serial_benchmark_unused_main
 #include "bin_hd_sieve.cu"
 #undef main
+#include "../include/bgj_hd.h"
+#include "../include/sieve_cache_budget.h"
 
 struct phase_bench_pool_access_t {
     static void discard(Pool_hd_t &pool) {
@@ -94,48 +97,86 @@ int main(int argc, char **argv) {
     int result = 0;
     {
         Pool_hd_t pool(&basis);
-        if (dimension >= basis.NumRows() || pool.set_sieving_context(basis.NumRows()-dimension, basis.NumRows())) result = 2;
+        if (dimension >= basis.NumRows() || pool.set_sieving_context(basis.NumRows()-dimension, basis.NumRows())) return 2;
         pool.set_num_threads(configured_pool_threads()); pool.set_boost_depth(0);
         const long target = BGJ1_SIZE_RATIO*pow(4./3., dimension*.5)-5;
-        const auto begin = std::chrono::steady_clock::now();
-        if (!rank) {
-            printf("[PHASE-BENCH] sampling_start ranks=%d csd=%ld target_vectors=%ld\n",
-                   mpi_sieve_world(), dimension, target);
+        const char *reserve_env = getenv("HD_PHASE_BENCH_RESERVE_ONLY");
+        const bool reserve_only = reserve_env && atoi(reserve_env);
+        if (reserve_only) {
+            if (mpi_sieve_active()) return 2;
+            const long required = sampling_arena_chunks(target, 0, Pool_hd_t::chunk_max_nvecs,
+                pool.pwc_manager->max_cached_chunks(), SWC_DEFAULT_MAX_CACHED_CHUNKS, 256);
+            const long capacity = _ensure_regular_chunk_capacity(required);
+            printf("[PHASE-RESERVE] csd=%ld target_vectors=%ld required=%ld capacity=%ld\n",
+                   dimension,target,required,capacity);
             fflush(stdout);
+            if (capacity < required) result = 2;
+        } else {
+            const auto begin = std::chrono::steady_clock::now();
+            if (!rank) {
+                printf("[PHASE-BENCH] sampling_start ranks=%d csd=%ld target_vectors=%ld\n",
+                       mpi_sieve_world(), dimension, target);
+                fflush(stdout);
+            }
+            if (mpi_sieve_active()) {
+                if (pool.sampling(target/2+4096) || mpi_sieve_partition_pool(&pool, target)) result = 2;
+            } else if (pool.sampling(target)) result = 2;
+            if (!mpi_sieve_min_int(result ? 0 : 1)) {
+    #ifdef HD_PHASE_BENCH_MPI
+                MPI_Abort(MPI_COMM_WORLD, 2);
+    #endif
+                return 2;
+            }
+            const auto sampled = std::chrono::steady_clock::now();
+            if (!rank) {
+                printf("[PHASE-BENCH] sampling_done seconds=%.6f; sieve_start csd=%ld\n",
+                       std::chrono::duration<double>(sampled-begin).count(), dimension);
+                fflush(stdout);
+            }
+            const int sieve_result = result ? -2 : _sieve(&pool);
+            const auto finished = std::chrono::steady_clock::now();
+            // A stuck/converged return (-1) is part of the sieve stopping criterion.
+            if (sieve_result < -1) result = 2;
+            const auto vectors = mpi_sieve_global_u64(pool.pwc_manager->num_vec());
+            if (!rank) {
+                printf("[PHASE-BENCH] ranks=%d csd=%ld sampling_seconds=%.6f sieve_seconds=%.6f vectors=%llu sieve_rc=%d\n",
+                       mpi_sieve_world(), dimension,
+                       std::chrono::duration<double>(sampled-begin).count(),
+                       std::chrono::duration<double>(finished-sampled).count(),
+                       (unsigned long long)vectors, sieve_result);
+                fflush(stdout);
+            }
+            if (const char *validate = getenv("HD_PHASE_BENCH_CHECK")) {
+                if (atoi(validate)) {
+                    const int checked = pool.check(1);
+                    long count = 0;
+                    long double norm_sum = 0;
+                    long minimum = LONG_MAX;
+                    const long chunks = pool.pwc_manager->num_chunks();
+                    const long samples = std::min(64L, chunks);
+                    for (long sample = 0; sample < samples; ++sample) {
+                        const long id = sample * chunks / samples;
+                        chunk_t *chunk = pool.pwc_manager->fetch(id);
+                        if (!chunk) { result = 2; continue; }
+                        for (long v=0; v<chunk->size; ++v) {
+                            norm_sum += chunk->norm[v];
+                            minimum = std::min(minimum, (long)chunk->norm[v]);
+                            ++count;
+                        }
+                        pool.pwc_manager->release(id);
+                    }
+                    if (checked || !count) result = 2;
+                    printf("[PHASE-QUALITY] check_rc=%d sampled_vectors=%ld mean_norm=%.9f min_norm=%ld\n",
+                           checked,count,count ? (double)(norm_sum/count) : 0.,minimum);
+                    fflush(stdout);
+                }
+            }
+            // Only this disposable, freshly claimed benchmark pool is discarded.
+            // Leaving dirty chunks queued with writeback/spill disabled would make
+            // its destructor wait forever. This is outside the timed sieve; real
+            // BKZ persistence and checkpoint paths are deliberately unchanged.
+            phase_bench_pool_access_t::discard(pool);
         }
-        if (mpi_sieve_active()) {
-            if (pool.sampling(target/2+4096) || mpi_sieve_partition_pool(&pool, target)) result = 2;
-        } else if (pool.sampling(target)) result = 2;
-        if (!mpi_sieve_min_int(result ? 0 : 1)) {
-#ifdef HD_PHASE_BENCH_MPI
-            MPI_Abort(MPI_COMM_WORLD, 2);
-#endif
-            return 2;
-        }
-        const auto sampled = std::chrono::steady_clock::now();
-        if (!rank) {
-            printf("[PHASE-BENCH] sampling_done seconds=%.6f; sieve_start csd=%ld\n",
-                   std::chrono::duration<double>(sampled-begin).count(), dimension);
-            fflush(stdout);
-        }
-        const int sieve_result = result ? -2 : _sieve(&pool);
-        const auto finished = std::chrono::steady_clock::now();
-        // A stuck/converged return (-1) is part of the sieve stopping criterion.
-        if (sieve_result < -1) result = 2;
-        const auto vectors = mpi_sieve_global_u64(pool.pwc_manager->num_vec());
-        if (!rank) {
-            printf("[PHASE-BENCH] ranks=%d csd=%ld sampling_seconds=%.6f sieve_seconds=%.6f vectors=%llu sieve_rc=%d\n",
-                   mpi_sieve_world(), dimension,
-                   std::chrono::duration<double>(sampled-begin).count(),
-                   std::chrono::duration<double>(finished-sampled).count(),
-                   (unsigned long long)vectors, sieve_result);
-            fflush(stdout);
-        }
-        // Only this disposable, freshly claimed benchmark pool is discarded.
-        // Leaving dirty chunks queued with writeback/spill disabled would make
-        // its destructor wait forever. This is outside the timed sieve; real
-        // BKZ persistence and checkpoint paths are deliberately unchanged.
-        phase_bench_pool_access_t::discard(pool);
     }
     _destroy_pool_hd_device_buffers();
     _destory_ck_allocator();

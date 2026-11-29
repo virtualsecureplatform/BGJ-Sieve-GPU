@@ -6,6 +6,20 @@
 #include <cstdlib>
 #include <cstring>
 
+// Sampling creates the complete pool before the first sieve can stage its
+// arena. Reserve resident pool slots plus workspace before workers start.
+inline long sampling_arena_chunks(long target_vectors, long existing_chunks,
+                                  long vectors_per_chunk, long pool_capacity,
+                                  long solution_capacity, long headroom) {
+    if (target_vectors < 0 || existing_chunks < 0 || vectors_per_chunk <= 0 ||
+        pool_capacity <= 0 || solution_capacity < 0 || headroom < 0)
+        throw std::invalid_argument("invalid sampling arena budget");
+    const long target_chunks = target_vectors / vectors_per_chunk +
+                               (target_vectors % vectors_per_chunk != 0);
+    return std::min(pool_capacity, std::max(existing_chunks, target_chunks)) +
+           solution_capacity + headroom;
+}
+
 inline bool bounded_shared_arena() {
     const char *p=std::getenv("HD_MPI_SHARED_ARENA_POLICY");
     if(p && std::strcmp(p,"legacy") && std::strcmp(p,"bounded"))

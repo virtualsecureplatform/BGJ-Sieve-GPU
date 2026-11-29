@@ -1343,18 +1343,28 @@ template <class logger_t> swc_manager_tmpl<logger_t>::swc_manager_tmpl(Pool_hd_t
                                                      __swc_runtime_max_cached_chunks(p)) {
     const long requested_chunks = _max_cached_chunks;
     const char *eager_env = getenv("HD_EAGER_HOST_ARENA");
-    if (eager_env && atoi(eager_env) != 0) {
+    const bool eager = eager_env && atoi(eager_env) != 0;
+    if (eager || HD_A100X4_500G_CACHE_PROFILE) {
         // Borrowed SWC slots are already inside the combined arena. Do not
         // count the unused PWC reservation twice and allocate extra host RAM.
         const long host_pool = std::min(__swc_phase_pool_chunks(p),
                                        p->pwc_manager->max_cached_chunks());
-        const long required = std::max(
-            (long)(PWC_DEFAULT_MAX_CACHED_CHUNKS + SWC_DEFAULT_MAX_CACHED_CHUNKS + 256),
-            host_pool + requested_chunks + 256);
+        const long profile_limit = PWC_DEFAULT_MAX_CACHED_CHUNKS +
+                                   SWC_DEFAULT_MAX_CACHED_CHUNKS + 256;
+        const long demand = host_pool + requested_chunks + 256;
+        const long required = eager ? std::max(profile_limit, demand) : demand;
+        if (!eager && required > profile_limit) {
+            fprintf(stderr, "[Error] SWC demand %ld exceeds host profile %ld\n",
+                    required, profile_limit);
+            abort();
+        }
         if (_ensure_regular_chunk_capacity(required) < required) {
             fprintf(stderr, "[Error] SWC shared arena cannot reserve %ld chunks\n", required);
             abort();
         }
+        printf("[SWC-ARENA] csd=%ld pool=%ld solutions=%ld required=%ld capacity=%ld\n",
+               p->CSD, host_pool, requested_chunks, required, _regular_chunk_capacity());
+        fflush(stdout);
     }
     _num_ready = 0;
     _num_writing = 0;

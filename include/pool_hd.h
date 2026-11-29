@@ -536,6 +536,7 @@ bool _pwc_hbm_store(long chunk_id, const chunk_t *chunk, long csd, bool dirty = 
 bool _pwc_hbm_load(long chunk_id, chunk_t *chunk, long csd);
 void _pwc_hbm_forget(long chunk_id);
 bool _pwc_hbm_writeback_enabled();
+bool _pwc_hbm_context_flush_required();
 void _pwc_hbm_prepare(long csd);
 void _pwc_hbm_reset();
 void _pwc_hbm_report(const char *phase, long csd);
@@ -1521,7 +1522,14 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__sync_chunk(long chu
     lg_init();
     const char *all_no_spill = getenv("HD_FAIL_ON_SPILL");
     if (all_no_spill && atoi(all_no_spill) && !_force_disk_flush.load()) {
-        fprintf(stderr, "[CACHE-SPILL-FORBIDDEN] manager=%s chunk=%ld\n", _pfx, chunk_id);
+        const char *kind = _hbm_pool_tier ? "pool" : (_compact_vec_norm ? "bucket" : "solution");
+        #if MULTI_SSD
+        fprintf(stderr, "[CACHE-SPILL-FORBIDDEN] kind=%s directory=%s manager=%s chunk=%ld csd=%ld\n",
+                kind, _dir, _pfx, chunk_id, _pool ? _pool->CSD : -1L);
+        #else
+        fprintf(stderr, "[CACHE-SPILL-FORBIDDEN] kind=%s manager=%s chunk=%ld csd=%ld\n",
+                kind, _prefix, chunk_id, _pool ? _pool->CSD : -1L);
+        #endif
         fflush(stderr);
         abort();
     }

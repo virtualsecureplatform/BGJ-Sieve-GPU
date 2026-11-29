@@ -1,3 +1,4 @@
+#include "../include/operation_timing.h"
 /// @file pool_hd_device.cu
 /// @brief Implementation of device related pool operations
 
@@ -773,6 +774,25 @@ bool _pwc_hbm_store(long chunk_id, const chunk_t *chunk, long csd, bool dirty) {
 void _pwc_hbm_prepare(long csd) {
     pwc_hbm_cache.init(csd);
     _pwc_hbm_report("prepared", csd);
+}
+
+// Experimental fast path: an uninitialized/clean HBM tier owns no dirty
+// authoritative data to drain before a context change. Regular host chunks
+// retain the existing lazy-sync/store() policy. Call with workers quiescent.
+// Leave durable checkpoints and destructor flushing unchanged.
+bool _pwc_hbm_context_flush_required() {
+    if (!_pwc_hbm_writeback_enabled()) return false;
+    const char *skip = getenv("HD_SKIP_EMPTY_HBM_FLUSH");
+    if (!skip || atoi(skip) == 0) return true;
+    if (pwc_hbm_cache.initialized.load(std::memory_order_acquire) != 1) return false;
+    for (int d=0; d<hw::gpu_num; ++d) {
+        pwc_hbm_shard_t &s = pwc_hbm_cache.shard[d];
+        pthread_mutex_lock(&s.lock);
+        const bool dirty = !s.dirty_chunks.empty();
+        pthread_mutex_unlock(&s.lock);
+        if (dirty) return true;
+    }
+    return false;
 }
 
 // Call only with pool workers quiescent and after explicit dirty write-back.
@@ -1802,7 +1822,10 @@ int Pool_hd_t::extend_left() {
     }
 
     pwc_manager->wait_work();
-    if (_pwc_hbm_writeback_enabled()) pwc_manager->flush();
+    if (_pwc_hbm_context_flush_required()) {
+        hd_operation_timer timer("context_durable_flush", CSD, index_l, index_r);
+        pwc_manager->flush();
+    }
     _pwc_hbm_reset();
     if (CSD > 120) {
         long target_cached_chunks = __pwc_between_sieve_target();
@@ -1834,7 +1857,10 @@ int Pool_hd_t::shrink_left() {
     lg_init();
 
     pwc_manager->wait_work();
-    if (_pwc_hbm_writeback_enabled()) pwc_manager->flush();
+    if (_pwc_hbm_context_flush_required()) {
+        hd_operation_timer timer("context_durable_flush", CSD, index_l, index_r);
+        pwc_manager->flush();
+    }
     _pwc_hbm_reset();
     if (CSD > 120) {
         long target_cached_chunks = __pwc_between_sieve_target();
@@ -1991,7 +2017,10 @@ int Pool_hd_t::insert(long index, double eta, long *pos, long auto_lll) {
     }
 
     pwc_manager->wait_work();
-    if (_pwc_hbm_writeback_enabled()) pwc_manager->flush();
+    if (_pwc_hbm_context_flush_required()) {
+        hd_operation_timer timer("context_durable_flush", CSD, index_l, index_r);
+        pwc_manager->flush();
+    }
     _pwc_hbm_reset();
     if (CSD > 120) {
         long target_cached_chunks = __pwc_between_sieve_target();
@@ -2652,7 +2681,10 @@ struct load_ckpfcher_t {
 
 int Pool_hd_t::canonicalize_records() {
     pwc_manager->wait_work();
-    if (_pwc_hbm_writeback_enabled()) pwc_manager->flush();
+    if (_pwc_hbm_context_flush_required()) {
+        hd_operation_timer timer("context_durable_flush", CSD, index_l, index_r);
+        pwc_manager->flush();
+    }
     _pwc_hbm_reset();
     uint64_t coeff[vec_nbytes];
     for (long i = 0; i < CSD; ++i) coeff[i] = uid_table->coeff(i);

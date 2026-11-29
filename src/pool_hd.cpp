@@ -5,6 +5,7 @@
 #include "../include/bgj_hd.h"
 #include "../include/utils.h"
 #include "../include/vec.h"
+#include "../include/sieve_cache_budget.h"
 
 #include <omp.h>
 #include <time.h>
@@ -173,7 +174,7 @@ int Pool_hd_t::set_sieving_context(long ind_l, long ind_r) {
     }
     if (_pwc_hbm_writeback_enabled() && pwc_manager) {
         pwc_manager->wait_work();
-        pwc_manager->flush();
+        if (_pwc_hbm_context_flush_required()) pwc_manager->flush();
     }
     _pwc_hbm_reset();
     this->CSD = new_CSD;
@@ -506,7 +507,22 @@ int Pool_hd_t::sampling(long N) {
         return 0;
     }
 
-    sampling_iterator_t iter(this, to_add);    
+    #if HD_A100X4_500G_CACHE_PROFILE
+    const long required = sampling_arena_chunks(N, pwc_manager->num_chunks(),
+        chunk_max_nvecs, pwc_manager->max_cached_chunks(),
+        SWC_DEFAULT_MAX_CACHED_CHUNKS, 256);
+    const long capacity = _ensure_regular_chunk_capacity(required);
+    printf("[sampling-arena] csd=%ld target_vectors=%ld required=%ld capacity=%ld\n",
+           CSD, N, required, capacity);
+    fflush(stdout);
+    if (capacity < required) {
+        lg_err("sampling arena too small: capacity %ld, required %ld", capacity, required);
+        lg_exit();
+        return -1;
+    }
+    #endif
+
+    sampling_iterator_t iter(this, to_add);
     
     bool sampling_failed = false;
     #pragma omp parallel for num_threads(_num_threads) reduction(+:score_stat[:65536])

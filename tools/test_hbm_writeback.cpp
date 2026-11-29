@@ -31,7 +31,10 @@ int main(int argc, char **argv) {
     require(pool.set_sieving_context(100, 164) == 0, "context");
     auto *pwc = pool.pwc_manager;
     require(pwc->set_max_cached_chunks(256) == 0, "resize");
+    setenv("HD_SKIP_EMPTY_HBM_FLUSH", "1", 1);
+    require(!_pwc_hbm_context_flush_required(), "uninitialized HBM does not need context flush");
     _pwc_hbm_prepare(64);
+    require(!_pwc_hbm_context_flush_required(), "clean HBM does not need context flush");
     constexpr long count = 384;
     for (long id = 0; id < count; ++id) {
         require(pwc->create_chunk() == id, "chunk id");
@@ -54,9 +57,11 @@ int main(int argc, char **argv) {
         if (entry.is_regular_file()) ++files;
     if (std::string(argv[2]) == "generous") require(files == 0, "unexpected disk spill");
     else require(files > 0, "spill path not exercised");
+    require(_pwc_hbm_context_flush_required(), "dirty HBM still requires durable context drain");
     _pwc_hbm_report("test-before-flush", 64);
     pwc->flush();
     _pwc_hbm_report("test-after-flush", 64);
+    require(!_pwc_hbm_context_flush_required(), "durable flush clears HBM ownership");
     _pwc_hbm_reset(); // Must refuse this if any authoritative dirty entry remains.
     files = 0;
     for (const auto &entry : std::filesystem::recursive_directory_iterator(".pool")) {

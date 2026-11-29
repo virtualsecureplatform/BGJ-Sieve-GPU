@@ -8,6 +8,9 @@
 #include "../include/bounded_task_queue.h"
 #include "../include/sieve_cache_budget.h"
 #include <strings.h>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 
 #if ENABLE_PROFILING
 static bool detailed_bucket_profile_enabled() {
@@ -129,8 +132,38 @@ int Pool_hd_t::_bgj_Sieve_hd(int bgj) {
     std::thread bucketer_thread([&]() { ret = bucketer->run(); });
     std::thread reducer_thread([&]() { reducer->run(); });
 
+    std::thread diagnostics;
+    std::mutex diagnostics_mutex;
+    std::condition_variable diagnostics_cv;
+    bool diagnostics_done = false;
+    if (const char *enabled = getenv("HD_SIEVE_DIAGNOSTICS")) {
+        if (atoi(enabled)) diagnostics = std::thread([&] {
+            std::unique_lock<std::mutex> lock(diagnostics_mutex);
+            while (!diagnostics_cv.wait_for(lock, std::chrono::seconds(15),
+                                            [&] { return diagnostics_done; })) {
+                printf("[sieve-progress] csd=%ld direction=%s bucket_batches=%lu reduced_buckets=%lu "
+                       "ready_buckets=%ld solution_chunks=%ld filter_input=%lu "
+                       "filter_output=%lu gpu_duplicates=%lu saturation_deficit=%ld\n", CSD, down_sieve_flag ? "down" : "up",
+                       bucketer->diagnostic_batches.load(std::memory_order_relaxed),
+                       reducer->diagnostic_buckets.load(std::memory_order_relaxed),
+                       bwc_manager->num_ready(), swc_manager->num_using(),
+                       reducer->diagnostic_filter_input.load(std::memory_order_relaxed),
+                       reducer->diagnostic_filter_output.load(std::memory_order_relaxed),
+                       reducer->diagnostic_gpu_duplicates.load(std::memory_order_relaxed),
+                       bucketer->diagnostic_saturation_deficit.load(std::memory_order_relaxed));
+                fflush(stdout);
+            }
+        });
+    }
+
     reducer_thread.join();
     bucketer_thread.join();
+    {
+        std::lock_guard<std::mutex> lock(diagnostics_mutex);
+        diagnostics_done = true;
+    }
+    diagnostics_cv.notify_one();
+    if (diagnostics.joinable()) diagnostics.join();
     report_host_memory("sieve_workers_done", CSD);
     report_cache_memory("sieve_workers_done", this,
                         swc_manager->num_chunks(),
@@ -1005,6 +1038,32 @@ __global__ static void __materialize_exact_buckets(
     }
 }
 
+// One exact gather directly into the reserved bucket slots. Remote slots
+// are used only when the source has CUDA peer access to every destination.
+__global__ static void __write_exact_buckets_direct(
+        const bwc_gpu_write_desc_t *descs, const uint32_t *bucket_out,
+        int out_max_size, int batch0, const int32_t *src_norm,
+        const int8_t *src_vec, int csd) {
+    const int bid = blockIdx.x;
+    const bwc_gpu_write_desc_t desc = descs[bid];
+    if (!desc.enabled || desc.write_size <= 0) return;
+    const uint32_t *entries = bucket_out + batch0 + (size_t)out_max_size * bid;
+    int begin = 0;
+    for (int span = 0; span < desc.num_spans; ++span) {
+        const int count = desc.span_end[span] - begin;
+        for (int pos = threadIdx.x; pos < count; pos += blockDim.x) {
+            const uint32_t entry = entries[desc.entry_size - 1 - begin - pos];
+            desc.d_norm[span][pos] = src_norm[entry >> 1];
+        }
+        for (size_t pos = threadIdx.x; pos < (size_t)count * csd; pos += blockDim.x) {
+            const uint32_t entry = entries[desc.entry_size - 1 - begin - pos / csd];
+            const int8_t value = src_vec[(size_t)(entry >> 1) * csd + pos % csd];
+            desc.d_vec[span][pos] = (entry & 1) ? (int8_t)(-(int)value) : value;
+        }
+        begin += count;
+    }
+}
+
 // The gather kernel always writes source-local staging memory.  Scatter on the
 // owning device afterwards so every final HBM write is local as well.  This is
 // reliable on PCIe-only topologies and lets all contributions for one
@@ -1615,6 +1674,33 @@ int buc_buffer_holder_t::gpu_native_begin(int tid) {
         d_gpu_write[tid], h_gpu_write[tid],
         curr_batch0 * sizeof(bwc_gpu_write_desc_t),
         cudaMemcpyHostToDevice, streams[tid]));
+    static const bool direct_stores = [] {
+        const char *value = getenv("HD_GPU_NATIVE_BWC_DIRECT_STORES");
+        return value && atoi(value);
+    }();
+    bool can_write_direct = direct_stores;
+    for (int peer = 0; peer < num_devices && can_write_direct; ++peer) {
+        if (peer != source_device && peer_size[peer] &&
+            !gpu_peer_direct[source_device * MAX_NUM_DEVICE + peer].load(
+                std::memory_order_relaxed))
+            can_write_direct = false;
+    }
+    if (can_write_direct) {
+        __write_exact_buckets_direct<<<curr_batch0, 256, 0, streams[tid]>>>(
+            d_gpu_write[tid], d_out[tid], out_max_size, curr_batch0,
+            d_norm[tid], d_vec[tid], CSD);
+        CHECK_LAST_ERR;
+        for (int peer = 0; peer < num_devices; ++peer) {
+            if (peer != source_device)
+                gpu_native_p2p_nbytes.fetch_add(
+                    (uint64_t)peer_size[peer] * (CSD + sizeof(int32_t)),
+                    std::memory_order_relaxed);
+        }
+        CHECK_CUDA_ERR(cudaEventRecord(gpu_write_stop[tid], streams[tid]));
+        // The wait path publishes bucket writes only after this stream ends.
+        gpu_write_pending[tid] = 2;
+        return 0;
+    }
     __materialize_exact_buckets<<<curr_batch0, 256, 0, streams[tid]>>>(
         d_gpu_write[tid], d_out[tid], out_max_size, curr_batch0,
         d_norm[tid], d_vec[tid], d_gpu_write_norm[tid],
@@ -1724,7 +1810,7 @@ int buc_buffer_holder_t::gpu_native_wait(int tid) {
         !gpu_write_pending[tid]) return 0;
     const int source_device = hw::gpu_ptr(tid, num_threads);
     CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
-    for (int peer = 0; peer < num_devices; peer++) {
+    for (int peer = 0; gpu_write_pending[tid] == 1 && peer < num_devices; peer++) {
         if (peer == source_device) continue;
         bool have_peer_work = false;
         for (int bid = 0; bid < curr_batch0; bid++) {
@@ -2234,6 +2320,16 @@ int Bucketer_t::run() {
                _pool->CSD, _max_batch0, (unsigned long long)per_bucket); fflush(stdout);
     }
     _bwc->configure_gpu_native_buckets(true, gpu_native_bucket_capacity);
+    const char *require_native = getenv("HD_REQUIRE_GPU_NATIVE_BWC");
+    const char *native_min_env = getenv("HD_HBM_BWC_MIN_CSD");
+    const long native_min = native_min_env ? atol(native_min_env) : 120;
+    if (!mpi_sieve_active() && require_native && atoi(require_native) &&
+        _pool->CSD >= native_min && !_bwc->gpu_native_enabled()) {
+        fprintf(stderr, "[GPU-BWC-REQUIRED] csd=%ld: GPU-native buckets unavailable; "
+                        "check HD_GPU_NATIVE_BWC and HBM bucket allocation\n", _pool->CSD);
+        fflush(stderr);
+        abort();
+    }
     _buc_buf = new buc_buffer_holder_t(this);
     pthread_spin_init(&score_stat_lock, PTHREAD_PROCESS_SHARED);
 
@@ -2357,6 +2453,7 @@ int Bucketer_t::run() {
             _buc_pool[tid]->wait_sleep();
         }
 
+        diagnostic_batches.fetch_add(1, std::memory_order_relaxed);
         _update_goal();
         if (_improve_ratio < 0.849999) _improve_ratio += 0.02;
 
@@ -2827,9 +2924,13 @@ int Bucketer_t::_sieve_is_over() {
     mpi_sieve_global_score_stat(_pool->score_stat, global_stat, 65536);
     for (int i = goal_score; i > 0; i--) {
         goal_num -= global_stat[i];
-        if (goal_num <= 0) return 1;
+        if (goal_num <= 0) {
+            diagnostic_saturation_deficit.store(0, std::memory_order_relaxed);
+            return 1;
+        }
     }
 
+    diagnostic_saturation_deficit.store(goal_num, std::memory_order_relaxed);
     return 0;
 }
 
@@ -4030,6 +4131,19 @@ int red_buffer_holder_t::bgjs_out(int tid, int *size, int8_t **h_vec, int32_t **
                "stopping to avoid retaining UIDs for truncated candidates",
                tid, h_num_flt_out[tid][0], flt_out_max_size);
         abort();
+    }
+    static const bool diagnostics = [] {
+        const char *value = getenv("HD_SIEVE_DIAGNOSTICS");
+        return value && atoi(value);
+    }();
+    if (diagnostics) {
+        reducer->diagnostic_filter_input.fetch_add(std::max(0, to_flt), std::memory_order_relaxed);
+        reducer->diagnostic_filter_output.fetch_add(
+            std::max(0L, std::min((long)h_num_flt_out[tid][0], flt_out_max_size)),
+            std::memory_order_relaxed);
+        if (use_uid_dedup)
+            reducer->diagnostic_gpu_duplicates.fetch_add(
+                (uint32_t)h_num_flt_out[tid][1], std::memory_order_relaxed);
     }
     if (use_uid_dedup) uid_dedup_release(device_ptr, (uint32_t)h_num_flt_out[tid][2]);
     #if ENABLE_PROFILING
@@ -5429,6 +5543,7 @@ int Reducer_t::_reduce(int tid) {
         }
 
         _bwc->bucket_finalize(bucket_id);
+        diagnostic_buckets.fetch_add(1, std::memory_order_relaxed);
         if (owns_reduce_slot) _release_reduce_slot(device_ptr);
 
         _signal_bucket_done();

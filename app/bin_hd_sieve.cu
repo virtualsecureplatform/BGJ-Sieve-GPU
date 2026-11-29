@@ -10,6 +10,7 @@
 #include "../include/pool_hd.h"
 #include "../include/pool_hd_device.h"
 #include "../include/mpi_sieve.h"
+#include "../include/operation_timing.h"
 
 static long configured_pool_threads() {
     static long threads = 0;
@@ -757,6 +758,7 @@ int task_config_t::_run_final_sieve() {
 }
 
 int task_config_t::_run_local_pump() {
+    hd_operation_timer pump_timer("pump_total", max_sieving_dim, ind_l, ind_r);
     Lattice_QP L(this->basis_file);
     if (!L.NumRows()) {
         printf("[Error] basis load fail, nothing done\n");
@@ -849,18 +851,18 @@ int task_config_t::_run_local_pump() {
         if (pool.set_sieving_context(L_locs.NumRows() - start_sieving_dim, L_locs.NumRows())) return -1;
         pool.set_boost_depth(0);
         pool.set_num_threads(configured_pool_threads());
-        pool.sampling(BGJ1_SIZE_RATIO * pow(4./3., pool.CSD * .5) - 5);
+        hd_timed("sampling", pool.CSD, ind_l, ind_r, "up", [&] { return pool.sampling(BGJ1_SIZE_RATIO * pow(4./3., pool.CSD * .5) - 5); });
     }
 
     // store() checkpoints after a completed sieve at its recorded CSD.  On
     // recovery continue with the next dimension, not a duplicate sieve.
     const bool sieve_needed = !resume_pool || pool.CSD < max_sieving_dim;
     if (resume_pool && sieve_needed) {
-        if (pool.extend_left()) return -1;
+        if (hd_timed("extend_left", pool.CSD, ind_l, ind_r, "up", [&] { return pool.extend_left(); })) return -1;
     }
     while (sieve_needed && pool.CSD <= max_sieving_dim) {
         gettimeofday(&sieve_start, NULL);
-        int ret = _sieve(&pool);
+        int ret = hd_timed("sieve", pool.CSD, ind_l, ind_r, pool.down_sieve_flag ? "down" : "up", [&] { return _sieve(&pool); });
         gettimeofday(&sieve_stop, NULL);
 
         last_sieve_time += (sieve_stop.tv_sec - sieve_start.tv_sec) + (sieve_stop.tv_usec - sieve_start.tv_usec) * 1e-6;
@@ -872,13 +874,18 @@ int task_config_t::_run_local_pump() {
                     return -1;
                 }
             }
-            pool.store(pool.CSD == max_sieving_dim);
+            hd_timed("checkpoint", pool.CSD, ind_l, ind_r, "up", [&] { return pool.store(pool.CSD == max_sieving_dim); });
             if (pool.CSD < max_sieving_dim) {
-                if (pool.extend_left()) return -1;
+                if (hd_timed("extend_left", pool.CSD, ind_l, ind_r, "up", [&] { return pool.extend_left(); })) return -1;
                 last_sieve_time = 0.0;
             }
             else break;
         }
+    }
+
+    if (const char *validate = getenv("HD_PUMP_VALIDATE_POOL")) {
+        if (atoi(validate) && hd_timed("pool_check", pool.CSD, ind_l, ind_r, "up",
+                                      [&] { return pool.check(1); })) return -1;
     }
 
     pool.down_sieve_flag = 1;
@@ -894,16 +901,16 @@ int task_config_t::_run_local_pump() {
                    pool.CSD, ind, pool.index_l - ind, pool.ESD,
                    dual_hash_ratio, dh_expect_time);
             fflush(stdout);
-            pool.dh_insert(ind++, 1.2, dh_expect_time, &pos);
+            hd_timed("dh_insert", pool.CSD, ind_l, ind_r, "down", [&] { return pool.dh_insert(ind++, 1.2, dh_expect_time, &pos); });
             printf("[pump-down] end dh_insert csd=%ld next_ind=%d pos=%ld\n",
                    pool.CSD, ind, pos);
             fflush(stdout);
             last_sieve_time = 0.0;
-        } else pool.insert(ind++, 1.2, &pos);
-        L_locs.store(".bkz.tmp_basis");
+        } else hd_timed("insert", pool.CSD, ind_l, ind_r, "down", [&] { return pool.insert(ind++, 1.2, &pos); });
+        hd_timed("basis_checkpoint", pool.CSD, ind_l, ind_r, "down", [&] { return L_locs.store(".bkz.tmp_basis"); });
         if (ind <= pos) ind = pos + 1;
         if (ind >= pool.index_l) ind = pool.index_l - 1;
-        pool.shrink(BGJ4_SIZE_RATIO * pow(4./3., pool.CSD * .5) - 5);
+        hd_timed("shrink", pool.CSD, ind_l, ind_r, "down", [&] { return pool.shrink(BGJ4_SIZE_RATIO * pow(4./3., pool.CSD * .5) - 5); });
 
         if (pool.pwc_manager->num_vec() < 0.7 * (BGJ4_SIZE_RATIO * pow(4./3., pool.CSD * .5) - 5)) {
             break;
@@ -916,7 +923,7 @@ int task_config_t::_run_local_pump() {
 
         for (;;) {
             gettimeofday(&sieve_start, NULL);
-            int ret = _sieve(&pool);
+            int ret = hd_timed("sieve", pool.CSD, ind_l, ind_r, pool.down_sieve_flag ? "down" : "up", [&] { return _sieve(&pool); });
             gettimeofday(&sieve_stop, NULL);
             last_sieve_time += (sieve_stop.tv_sec - sieve_start.tv_sec) + (sieve_stop.tv_usec - sieve_start.tv_usec) * 1e-6;
             break;
