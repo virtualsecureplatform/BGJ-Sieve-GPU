@@ -1,0 +1,7 @@
+[MPI-BKZ] exact lattice-equivalence check passed
+[MPI-BKZ] committed generation=479 pump=27 csd=59 next=4
+determinant_check prime=1000000007 reference=198299882 candidate=198299882 status=ok
+determinant_check prime=1000000009 reference=992317037 candidate=992317037 status=ok
+determinant_check prime=998244353 reference=22257375 candidate=22257375 status=ok
+determinant_check prime=2147483647 reference=1117673227 candidate=1117673227 status=ok
+PASS: one BKZ-144 tour completed; no second tour automatically launched.

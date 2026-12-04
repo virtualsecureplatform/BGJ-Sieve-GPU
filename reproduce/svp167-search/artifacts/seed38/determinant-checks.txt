@@ -1,0 +1,60 @@
+
+potlll.basis
+determinant_check prime=1000000007 reference=198299882 candidate=801700125 status=ok
+determinant_check prime=1000000009 reference=992317037 candidate=7682972 status=ok
+determinant_check prime=998244353 reference=22257375 candidate=975986978 status=ok
+determinant_check prime=2147483647 reference=1117673227 candidate=1029810420 status=ok
+
+tour-checkpoints/stage-013-tour-01-b086-j09-f26.basis
+determinant_check prime=1000000007 reference=198299882 candidate=801700125 status=ok
+determinant_check prime=1000000009 reference=992317037 candidate=7682972 status=ok
+determinant_check prime=998244353 reference=22257375 candidate=975986978 status=ok
+determinant_check prime=2147483647 reference=1117673227 candidate=1029810420 status=ok
+
+tour-checkpoints/stage-024-tour-01-b106-j09-f26.basis
+determinant_check prime=1000000007 reference=198299882 candidate=801700125 status=ok
+determinant_check prime=1000000009 reference=992317037 candidate=7682972 status=ok
+determinant_check prime=998244353 reference=22257375 candidate=975986978 status=ok
+determinant_check prime=2147483647 reference=1117673227 candidate=1029810420 status=ok
+
+tour-checkpoints/stage-033-tour-01-b126-j09-f26.basis
+determinant_check prime=1000000007 reference=198299882 candidate=801700125 status=ok
+determinant_check prime=1000000009 reference=992317037 candidate=7682972 status=ok
+determinant_check prime=998244353 reference=22257375 candidate=975986978 status=ok
+determinant_check prime=2147483647 reference=1117673227 candidate=1029810420 status=ok
+
+tour-checkpoints/stage-040-tour-01-b138-j09-f26.basis
+determinant_check prime=1000000007 reference=198299882 candidate=801700125 status=ok
+determinant_check prime=1000000009 reference=992317037 candidate=7682972 status=ok
+determinant_check prime=998244353 reference=22257375 candidate=975986978 status=ok
+determinant_check prime=2147483647 reference=1117673227 candidate=1029810420 status=ok
+
+tour-checkpoints/stage-046-tour-01-b146-j09-f26.basis
+determinant_check prime=1000000007 reference=198299882 candidate=801700125 status=ok
+determinant_check prime=1000000009 reference=992317037 candidate=7682972 status=ok
+determinant_check prime=998244353 reference=22257375 candidate=975986978 status=ok
+determinant_check prime=2147483647 reference=1117673227 candidate=1029810420 status=ok
+
+tour-checkpoints/stage-052-tour-01-b154-j09-f26.basis
+determinant_check prime=1000000007 reference=198299882 candidate=801700125 status=ok
+determinant_check prime=1000000009 reference=992317037 candidate=7682972 status=ok
+determinant_check prime=998244353 reference=22257375 candidate=975986978 status=ok
+determinant_check prime=2147483647 reference=1117673227 candidate=1029810420 status=ok
+
+tour-checkpoints/stage-056-tour-01-b164-j09-f26.basis
+determinant_check prime=1000000007 reference=198299882 candidate=198299882 status=ok
+determinant_check prime=1000000009 reference=992317037 candidate=992317037 status=ok
+determinant_check prime=998244353 reference=22257375 candidate=22257375 status=ok
+determinant_check prime=2147483647 reference=1117673227 candidate=1117673227 status=ok
+
+bkz143.basis
+determinant_check prime=1000000007 reference=198299882 candidate=198299882 status=ok
+determinant_check prime=1000000009 reference=992317037 candidate=992317037 status=ok
+determinant_check prime=998244353 reference=22257375 candidate=22257375 status=ok
+determinant_check prime=2147483647 reference=1117673227 candidate=1117673227 status=ok
+
+bkz144-mpi.basis
+determinant_check prime=1000000007 reference=198299882 candidate=198299882 status=ok
+determinant_check prime=1000000009 reference=992317037 candidate=992317037 status=ok
+determinant_check prime=998244353 reference=22257375 candidate=22257375 status=ok
+determinant_check prime=2147483647 reference=1117673227 candidate=1117673227 status=ok
