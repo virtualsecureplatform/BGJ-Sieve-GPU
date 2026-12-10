@@ -46,9 +46,11 @@ struct pwc_hbm_cache_t {
     void init(long csd) {
         if (initialized.load(std::memory_order_acquire)) return;
         const char *min_env = getenv("HD_HBM_PWC_MIN_CSD");
-        const long min_csd = min_env ? atol(min_env) : 143;
+        const long min_csd = min_env ? atol(min_env)
+            : (HD_H200X2_256G_CACHE_PROFILE ? 135 : 143);
         const char *gb_env = getenv("HD_HBM_PWC_GB");
-        const double gib_per_gpu = gb_env ? atof(gb_env) : 0.0;
+        const double gib_per_gpu = gb_env ? atof(gb_env)
+            : (HD_H200X2_256G_CACHE_PROFILE ? 48.0 : 0.0);
         if (csd < min_csd || gib_per_gpu <= 0.0) return;
         int expected = 0;
         if (!initialized.compare_exchange_strong(expected, -1,
@@ -64,9 +66,9 @@ struct pwc_hbm_cache_t {
             size_t free_nbytes = 0, total_nbytes = 0;
             if (_cuda_device_mem_info(d, &free_nbytes, &total_nbytes)) continue;
             size_t requested = (size_t)(gib_per_gpu * (1ULL << 30));
-            // Preserve room for the 24-GiB native bucket cache, reducer
-            // buffers, CUDA context, and growth at later dimensions.
-            const size_t reserve = 40ULL << 30;
+            const char *reserve_env = getenv("HD_HBM_PWC_RESERVE_GB");
+            const size_t reserve = reserve_env ?
+                (size_t)(atof(reserve_env) * (1ULL << 30)) : (40ULL << 30);
             if (free_nbytes <= reserve) continue;
             if (requested > free_nbytes - reserve) requested = free_nbytes - reserve;
             int32_t slots = (int32_t)(requested / slot_nbytes);
@@ -434,7 +436,7 @@ struct chunk_allocator_t {
         numa_bitmask_free(nodes);
         long regular_chunks = PWC_DEFAULT_MAX_CACHED_CHUNKS +
                               SWC_DEFAULT_MAX_CACHED_CHUNKS + 256;
-#if HD_A100X4_500G_CACHE_PROFILE
+#if HD_STAGED_HOST_ARENA
         const char *eager_env = getenv("HD_EAGER_HOST_ARENA");
         const bool eager = eager_env && atoi(eager_env) != 0;
         if (!eager) {

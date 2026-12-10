@@ -6,7 +6,7 @@
 #include <cuda.h>
 #include <cuda_runtime.h>
 
-constexpr int buccg_blocks = 1;
+constexpr int buccg_blocks = 16;
 constexpr int buccg_threads = 256;
 constexpr int buccg_shmem = 90112;
 

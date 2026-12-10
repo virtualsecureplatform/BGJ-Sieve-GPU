@@ -507,7 +507,7 @@ int Pool_hd_t::sampling(long N) {
         return 0;
     }
 
-    #if HD_A100X4_500G_CACHE_PROFILE
+    #if HD_STAGED_HOST_ARENA
     const long required = sampling_arena_chunks(N, pwc_manager->num_chunks(),
         chunk_max_nvecs, pwc_manager->max_cached_chunks(),
         SWC_DEFAULT_MAX_CACHED_CHUNKS, 256);

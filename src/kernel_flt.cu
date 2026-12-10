@@ -557,20 +557,22 @@ __global__ void filter_prepare_vec(int8_t *__restrict__ data, const int8_t *__re
         utils_t::_wait_async_group();
         __syncwarp();
 
-        int8_t *a = wsrc + lid * (CSD16 / 2);
-        int8_t *b = wsrc + lid * (CSD16 / 2) + CSD16 * batchVecs;
-        int8_t *c = wdst + lid * (CSD16 / 2);
-        int8_t ra[CSD16 / 2];
-        int8_t rb[CSD16 / 2];
-        for (int i = 0; i < CSD16 / 2; i++) { ra[i] = a[i]; rb[i] = b[i]; }
-        for (int i = 0; i < CSD16 / 2; i++) ra[i] = ra[i] - rb[i];
-        for (int i = 0; i < CSD16 / 2; i++) c[i] = ra[i];
+        uint32_t *a4 = (uint32_t *)(wsrc + lid * (CSD16 / 2));
+        uint32_t *b4 = (uint32_t *)(wsrc + lid * (CSD16 / 2) + CSD16 * batchVecs);
+        uint32_t *c4 = (uint32_t *)(wdst + lid * (CSD16 / 2));
+        #pragma unroll
+        for (int i = 0; i < CSD16 / 8; i++) {
+            c4[i] = __vsub4(a4[i], b4[i]);
+        }
 
         __syncwarp();
-        int2 *dst = (int2 *)(data + ind * CSD16);
-        int2 *src = (int2 *)(wdst);
-        for (int i = 0; i < CSD16 / 16; i++) {
-            dst[i * 32 + lid] = src[i * 32 + lid];
+        int4 *dst4 = (int4 *)(data + ind * CSD16);
+        int4 *src4 = (int4 *)(wdst);
+        constexpr int total_int4 = batchVecs * CSD16 / 16;
+        #pragma unroll
+        for (int off = 0; off < total_int4; off += 32) {
+            const int idx = off + (int)lid;
+            if (idx < total_int4) dst4[idx] = src4[idx];
         }
 
         ind += stride;
@@ -586,6 +588,18 @@ __device__ __forceinline__ uint32_t _uid_hash_pos(uint64_t key, uint32_t mask) {
     return (uint32_t)key & mask;
 }
 
+static __device__ __forceinline__ uint32_t _ld_global_relaxed_u32(const uint32_t *ptr) {
+    uint32_t v;
+    asm volatile("ld.global.relaxed.gpu.u32 %0, [%1];" : "=r"(v) : "l"(ptr));
+    return v;
+}
+
+static __device__ __forceinline__ uint32_t _ld_global_acquire_u32(const uint32_t *ptr) {
+    uint32_t v;
+    asm volatile("ld.global.acquire.gpu.u32 %0, [%1];" : "=r"(v) : "l"(ptr));
+    return v;
+}
+
 // Insert a full UID into an epoch-tagged open-addressing table. Return 0 for
 // an exact duplicate, 1 for an inserted key, and 2 when deduplication is
 // bypassed. Bypass at the load limit (or on exhaustion) preserves every
@@ -596,12 +610,12 @@ __device__ __forceinline__ int _uid_hash_insert(uint64_t key, uint64_t *keys,
                                                 uint32_t *occupied,
                                                 uint32_t insert_limit) {
     if (!keys || !tags || !occupied) return 1;
-    if (atomicAdd(occupied, 0U) >= insert_limit) return 2;
+    if (_ld_global_relaxed_u32(occupied) >= insert_limit) return 2;
     const uint32_t epoch_tag = epoch << 2;
     uint32_t pos = _uid_hash_pos(key, mask);
     for (uint32_t probe = 0; probe <= mask; probe++, pos = (pos + 1) & mask) {
         for (;;) {
-            uint32_t tag = atomicAdd(&tags[pos], 0U);
+            uint32_t tag = _ld_global_acquire_u32(&tags[pos]);
             if ((tag & ~3U) != epoch_tag) {
                 if (atomicCAS(&tags[pos], tag, epoch_tag | 1U) == tag) {
                     keys[pos] = key;
@@ -613,7 +627,7 @@ __device__ __forceinline__ int _uid_hash_insert(uint64_t key, uint64_t *keys,
                 continue;
             }
             if (tag == (epoch_tag | 1U)) {
-                do { tag = atomicAdd(&tags[pos], 0U); }
+                do { tag = _ld_global_acquire_u32(&tags[pos]); }
                 while (tag == (epoch_tag | 1U));
                 continue;
             }
@@ -708,19 +722,28 @@ __global__ void filter_collect_sol(int8_t *vec_out, uint16_t *score_out, int32_t
                 if (rnum < 0) rnum = 0;
             }
 
+            constexpr int chunks_per_vec = CSD16 / 16;
+            constexpr int vecs_per_step = (chunks_per_vec <= 8) ? 4 : 2;
+            const int lane_vec = (chunks_per_vec <= 8) ? (lid >> 3) : (lid >> 4);
+            const int lane_chunk = (chunks_per_vec <= 8) ? (lid & 7) : (lid & 15);
             if (rnum == batchVecs) {
-                for (int i = 0; i < batchVecs; i++) {
-                    int idx = wacc[i];
-                    int4 *src = (int4 *)(data + idx * CSD16);
-                    int4 *dst = (int4 *)(vec_out + (pos + i) * CSD16);
-                    if (lid < CSD16 / 16) dst[lid] = src[lid];
+                #pragma unroll 4
+                for (int i = 0; i < batchVecs; i += vecs_per_step) {
+                    const int vi = i + lane_vec;
+                    const int idx = wacc[vi];
+                    if (lane_chunk < chunks_per_vec) {
+                        ((int4 *)(vec_out + (pos + vi) * CSD16))[lane_chunk] =
+                            ((int4 *)(data + idx * CSD16))[lane_chunk];
+                    }
                 }
             } else {
-                for (int i = 0; i < rnum; i++) {
-                    int idx = wacc[i];
-                    int4 *src = (int4 *)(data + idx * CSD16);
-                    int4 *dst = (int4 *)(vec_out + (pos + i) * CSD16);
-                    if (lid < CSD16 / 16) dst[lid] = src[lid];
+                for (int i = 0; i < rnum; i += vecs_per_step) {
+                    const int vi = i + lane_vec;
+                    if (vi < rnum && lane_chunk < chunks_per_vec) {
+                        const int idx = wacc[vi];
+                        ((int4 *)(vec_out + (pos + vi) * CSD16))[lane_chunk] =
+                            ((int4 *)(data + idx * CSD16))[lane_chunk];
+                    }
                 }
             }
 
@@ -760,6 +783,7 @@ __global__ void filter_collect_sol(int8_t *vec_out, uint16_t *score_out, int32_t
 
     __syncwarp();
     int num = *wacc_num;
+    if (num <= 0) return;
     int pos;
     if (lid == 0) pos = atomicAdd(num_out, num);
     pos = __shfl_sync(0xffffffff, pos, 0);
@@ -768,11 +792,17 @@ __global__ void filter_collect_sol(int8_t *vec_out, uint16_t *score_out, int32_t
         if (num < 0) num = 0;
     }
 
-    for (int i = 0; i < num; i++) {
-        int idx = wacc[i];
-        int4 *src = (int4 *)(data + idx * CSD16);
-        int4 *dst = (int4 *)(vec_out + (pos + i) * CSD16);
-        if (lid < CSD16 / 16) dst[lid] = src[lid];
+    constexpr int chunks_per_vec = CSD16 / 16;
+    constexpr int vecs_per_step = (chunks_per_vec <= 8) ? 4 : 2;
+    const int lane_vec = (chunks_per_vec <= 8) ? (lid >> 3) : (lid >> 4);
+    const int lane_chunk = (chunks_per_vec <= 8) ? (lid & 7) : (lid & 15);
+    for (int i = 0; i < num; i += vecs_per_step) {
+        const int vi = i + lane_vec;
+        if (vi < num && lane_chunk < chunks_per_vec) {
+            const int idx = wacc[vi];
+            ((int4 *)(vec_out + (pos + vi) * CSD16))[lane_chunk] =
+                ((int4 *)(data + idx * CSD16))[lane_chunk];
+        }
     }
 
     int lidx0 = wacc[lid];

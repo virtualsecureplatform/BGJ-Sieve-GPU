@@ -41,7 +41,7 @@ static __device__ __forceinline__ void _update_rbuc(int *rbuc) {
     }
 }
 template <int32_t layer>
-static __device__ __forceinline__ void _head_prep(int32_t *ctr_ind, int32_t *ctr_th, int32_t *center_ind, int32_t *center_th,
+static __device__ __forceinline__ void _head_prep(int32_t *ctr_ind, int32_t *ctr_th, int32_t *center_th,
                                                     int32_t *vnorm, int task, int goal_norm, uint32_t wid, uint32_t lid, uint32_t tid) {
     constexpr int thread_ctrs = unit / blockThreads;
 
@@ -56,25 +56,23 @@ static __device__ __forceinline__ void _head_prep(int32_t *ctr_ind, int32_t *ctr
     for (int i = 0; i < C_batch; i++) {
         center_th[2 * i + 0]  = ctr_th[wid * C_batch * 16 + i * 16 + lid / 4 + 0];
         center_th[2 * i + 1]  = ctr_th[wid * C_batch * 16 + i * 16 + lid / 4 + 8];
-        center_ind[2 * i + 0] = layer ? ctr_ind[wid * C_batch * 16 + i * 16 + lid / 4 + 0] : 
-                                            task + wid * C_batch * 16 + i * 16 + lid / 4 + 0;
-        center_ind[2 * i + 1] = layer ? ctr_ind[wid * C_batch * 16 + i * 16 + lid / 4 + 8] :
-                                            task + wid * C_batch * 16 + i * 16 + lid / 4 + 8;
     }
 }
-template <int32_t layer>
-static __device__ __forceinline__ void _task_head(int32_t *rbuc, wma_t center_frag[][traits::vec_nbytes / 16], int32_t *center_th,
+template <int32_t layer, int32_t CSD16>
+static __device__ __forceinline__ void _task_head(int32_t *rbuc, mma_a_k32_t center_frag[][CSD16 / 32],
+                                                    mma_a_k16_t center_tail[], int32_t *center_th,
                                                     int8_t *sh_vec, const int8_t *vec_pad16, int32_t *ctr_ind, int32_t *ctr_th, 
-                                                    int32_t goal_norm, uint32_t wid, uint32_t lid, uint32_t CSD16) {
+                                                    int32_t goal_norm, uint32_t wid, uint32_t lid) {
+    constexpr int K32 = CSD16 / 32;
+    constexpr bool HAS_K16 = (CSD16 & 16) != 0;
+    constexpr int SH_STRIDE = imma_smem_stride(CSD16);
+    #pragma unroll
     for (int i = 0; i < C_batch * 2 * rbuc_size; i++) rbuc[i] = 0xffffffff;
-
-    int32_t thread_norm[blockWarps * 4];
-    int32_t thread_ind[blockWarps * 4];
 
     #pragma unroll
     for (int b = -1; b < (int) C_batch; b++) {
-        int curr_vec_bias = (b & 1) * blockWarps * 16 * CSD16;
-        int pfch_vec_bias = ((b + 1) & 1) * blockWarps * 16 * CSD16;
+        int curr_vec_bias = (b & 1) * blockWarps * 16 * SH_STRIDE;
+        int pfch_vec_bias = ((b + 1) & 1) * blockWarps * 16 * SH_STRIDE;
 
         if (b >= 0) {
             utils_t::_wait_async_group();
@@ -83,10 +81,12 @@ static __device__ __forceinline__ void _task_head(int32_t *rbuc, wma_t center_fr
 
         if (b != (int) C_batch - 1) {
             int r[8];
+            #pragma unroll
             for (int j = 0; j < 8; j++) r[j] = ctr_ind[(wid * C_batch + (b + 1)) * 16 + (lid & 16) / 2 + j];
+            #pragma unroll
             for (int j = 0; j < 8; j++) {
                 if ((lid & 15) < CSD16 / 16) {
-                    utils_t::_ldgsts_128b_async(sh_vec + (wid * 16 + (lid & 16) / 2 + j) * CSD16 + (lid & 15) * 16 + 
+                    utils_t::_ldgsts_128b_async(sh_vec + (wid * 16 + (lid & 16) / 2 + j) * SH_STRIDE + (lid & 15) * 16 + 
                                                             pfch_vec_bias, vec_pad16 + r[j] * (uint64_t) CSD16 + (lid & 15) * 16);
                 }
             }
@@ -94,51 +94,61 @@ static __device__ __forceinline__ void _task_head(int32_t *rbuc, wma_t center_fr
         }
         
         if (b >= 0) {
-            for (int l = 0; l < CSD16; l += 16) {
-                wmma::load_matrix_sync(center_frag[b][l / 16], sh_vec + curr_vec_bias + wid * 16 * CSD16 + l, CSD16);
-            }
-            for (int j = 0; j < blockWarps; j++) {
-                thread_norm[j * 4 + 0] = goal_norm - ctr_th[(j * C_batch + b) * 16 + (lid % 4) * 2 + 0];
-                thread_norm[j * 4 + 1] = goal_norm - ctr_th[(j * C_batch + b) * 16 + (lid % 4) * 2 + 1];
-                thread_norm[j * 4 + 2] = goal_norm - ctr_th[(j * C_batch + b) * 16 + (lid % 4) * 2 + 8];
-                thread_norm[j * 4 + 3] = goal_norm - ctr_th[(j * C_batch + b) * 16 + (lid % 4) * 2 + 9];
-                thread_ind[j * 4 + 0] = ctr_ind[(j * C_batch + b) * 16 + (lid % 4) * 2 + 0];
-                thread_ind[j * 4 + 1] = ctr_ind[(j * C_batch + b) * 16 + (lid % 4) * 2 + 1];
-                thread_ind[j * 4 + 2] = ctr_ind[(j * C_batch + b) * 16 + (lid % 4) * 2 + 8];
-                thread_ind[j * 4 + 3] = ctr_ind[(j * C_batch + b) * 16 + (lid % 4) * 2 + 9];
-            }
-        }
-
-        if (b >= 0) {
-            wacc_t dp_frag[C_batch];
-            wmb_t vec_frag[traits::vec_nbytes / 16];
-            
             #pragma unroll
+            for (int l = 0; l < K32; l++) {
+                imma_ldmatrix_a_16x32(center_frag[b][l], sh_vec + curr_vec_bias + wid * 16 * SH_STRIDE + l * 32, SH_STRIDE, lid);
+            }
+            if constexpr (HAS_K16) {
+                imma_ldmatrix_a_16x16(center_tail[b], sh_vec + curr_vec_bias + wid * 16 * SH_STRIDE + K32 * 32, SH_STRIDE, lid);
+            }
+
+            mma_b_k32_t vec_frag[K32];
+            mma_b_k16_t vec_tail;
+
             for (int j = 0; j < blockWarps; j++) {
-                for (int l = 0; l < CSD16; l += 16) {
-                    wmma::load_matrix_sync(vec_frag[l / 16], sh_vec + curr_vec_bias + j * 16 * CSD16 + l, CSD16);
+                #pragma unroll
+                for (int l = 0; l < K32; l++) {
+                    imma_ldmatrix_b_32x16(vec_frag[l], sh_vec + curr_vec_bias + j * 16 * SH_STRIDE + l * 32, SH_STRIDE, lid);
                 }
-                for (int i = 0; i < b + (j > wid ? 1 : 0); i++) {
-                    for (int k = 0; k < 8; k++) dp_frag[i].x[k] = center_th[i * 2 + (k & 2) / 2];
-                    for (int l = 0; l < CSD16; l += 16) {
-                        wmma::mma_sync(dp_frag[i], center_frag[i][l / 16], vec_frag[l / 16], dp_frag[i]);
+                if constexpr (HAS_K16) {
+                    imma_ldmatrix_b_16x16(vec_tail, sh_vec + curr_vec_bias + j * 16 * SH_STRIDE + K32 * 32, SH_STRIDE, lid);
+                }
+                const int base_idx = (j * C_batch + b) * 16 + (lid & 3) * 2;
+                const int32_t tn0 = goal_norm - ctr_th[base_idx + 0];
+                const int32_t tn1 = goal_norm - ctr_th[base_idx + 1];
+                const int32_t tn2 = goal_norm - ctr_th[base_idx + 8];
+                const int32_t tn3 = goal_norm - ctr_th[base_idx + 9];
+                const int32_t ti0 = ctr_ind[base_idx + 0];
+                const int32_t ti1 = ctr_ind[base_idx + 1];
+                const int32_t ti2 = ctr_ind[base_idx + 8];
+                const int32_t ti3 = ctr_ind[base_idx + 9];
+
+                #pragma unroll
+                for (int i = 0; i < (int)C_batch; i++) {
+                    if (i >= b + (j > (int)wid ? 1 : 0)) break;
+                    int32_t dp[8];
+                    imma_16x16x32_init(dp, center_frag[i][0], vec_frag[0], center_th[i * 2 + 0], center_th[i * 2 + 1]);
+                    #pragma unroll
+                    for (int l = 1; l < K32; l++) {
+                        imma_16x16x32(dp, center_frag[i][l], vec_frag[l]);
                     }
-                    for (int k = 0; k < 8; k++) {
-                        #if USE_IF
-                        if (dp_frag[i].x[k] >= thread_norm[j * 4 + (k & 1) + (k & 4) / 2]) 
-                            rbuc[(i * 2 + (k & 2) / 2) * rbuc_size] = thread_ind[j * 4 + (k & 1) + (k & 4) / 2];
-                        #else
-                        int32_t cmp = dp_frag[i].x[k] - thread_norm[j * 4 + (k & 1) + (k & 4) / 2];
-                        int32_t entry = thread_ind[j * 4 + (k & 1) + (k & 4) / 2];
-                        int32_t val = (cmp & 0x80000000) | entry;
-                        rbuc[(i * 2 + (k & 2) / 2) * rbuc_size] = max(rbuc[(i * 2 + (k & 2) / 2) * rbuc_size], val);
-                        #endif
+                    if constexpr (HAS_K16) {
+                        imma_16x16x16(dp, center_tail[i], vec_tail);
                     }
+                    int32_t &r0 = rbuc[(i * 2 + 0) * rbuc_size];
+                    int32_t &r1 = rbuc[(i * 2 + 1) * rbuc_size];
+                    r0 = (dp[0] >= tn0) ? ti0 : r0;
+                    r0 = (dp[1] >= tn1) ? ti1 : r0;
+                    r0 = (dp[4] >= tn2) ? ti2 : r0;
+                    r0 = (dp[5] >= tn3) ? ti3 : r0;
+                    r1 = (dp[2] >= tn0) ? ti0 : r1;
+                    r1 = (dp[3] >= tn1) ? ti1 : r1;
+                    r1 = (dp[6] >= tn2) ? ti2 : r1;
+                    r1 = (dp[7] >= tn3) ? ti3 : r1;
                 }
             }
+            _update_rbuc<layer>(rbuc);
         }
-
-        if (b >= 0) _update_rbuc<layer>(rbuc);
     }
 }
 template <int32_t layer>
@@ -164,20 +174,26 @@ static __device__ __forceinline__ void _normth_prep(int32_t *ndst, int32_t *idst
 static __device__ __forceinline__ void _buffer_init(int32_t *sbuc_num, uint32_t tid) {
     if (tid < 8) sbuc_num[tid] = 0;
 }
+template <int32_t CSD16>
 static __device__ __forceinline__ void _l0_vec_pfch(int32_t *ndst, int8_t *vdst, int32_t *nsrc, const int8_t *vsrc, 
-                                                    uint32_t tid, uint32_t CSD16) {
+                                                    uint32_t tid) {
+    constexpr int SH_STRIDE = imma_smem_stride(CSD16);
+    constexpr int chunks_per_vec = CSD16 / 16;
+    constexpr int total_chunks = batchVecs * chunks_per_vec;
     if (tid < batchVecs / 2) utils_t::_ldgsts_64b_async(ndst + tid * 2, nsrc + tid * 2);
-    if (tid < batchVecs * CSD16 / 16) utils_t::_ldgsts_128b_async(vdst + tid * 16, vsrc + tid * 16);
-    if (tid + blockThreads < batchVecs * CSD16 / 16) 
-        utils_t::_ldgsts_128b_async(vdst + (tid + blockThreads) * 16, vsrc + (tid + blockThreads) * 16);
-    if (tid + blockThreads * 2 < batchVecs * CSD16 / 16) 
-        utils_t::_ldgsts_128b_async(vdst + (tid + blockThreads * 2) * 16, vsrc + (tid + blockThreads * 2) * 16);
-    if (tid + blockThreads * 3 < batchVecs * CSD16 / 16 && 3 * blockThreads < batchVecs * CSD16 / 16)
-        utils_t::_ldgsts_128b_async(vdst + (tid + blockThreads * 3) * 16, vsrc + (tid + blockThreads * 3) * 16);
-    if (tid + blockThreads * 4 < batchVecs * CSD16 / 16 && 4 * blockThreads < batchVecs * CSD16 / 16)
-        utils_t::_ldgsts_128b_async(vdst + (tid + blockThreads * 4) * 16, vsrc + (tid + blockThreads * 4) * 16);
-    if (tid + blockThreads * 5 < batchVecs * CSD16 / 16 && 5 * blockThreads < batchVecs * CSD16 / 16)
-        utils_t::_ldgsts_128b_async(vdst + (tid + blockThreads * 5) * 16, vsrc + (tid + blockThreads * 5) * 16);
+    #pragma unroll
+    for (int off = 0; off < total_chunks; off += blockThreads) {
+        const int idx = off + (int)tid;
+        if (idx < total_chunks) {
+            if constexpr (SH_STRIDE == CSD16) {
+                utils_t::_ldgsts_128b_async(vdst + idx * 16, vsrc + idx * 16);
+            } else {
+                const int v = idx / chunks_per_vec;
+                const int c = idx % chunks_per_vec;
+                utils_t::_ldgsts_128b_async(vdst + v * SH_STRIDE + c * 16, vsrc + idx * 16);
+            }
+        }
+    }
     utils_t::_commit_async_group();
 }
 static __device__ __forceinline__ void _l1_vid_pfch(int *dst, int *src, uint32_t tid) {
@@ -186,14 +202,18 @@ static __device__ __forceinline__ void _l1_vid_pfch(int *dst, int *src, uint32_t
         utils_t::_commit_async_group();
     }
 }
+template <int32_t CSD16>
 static __device__ __forceinline__ void _l1_vec_pfch(int8_t *vdst, const int8_t *vec_pad16, int32_t *vid, 
-                                                    uint32_t tid, uint32_t CSD16) {
+                                                    uint32_t tid) {
     constexpr int b = batchVecs / blockWarps / 2;
+    constexpr int SH_STRIDE = imma_smem_stride(CSD16);
     int r[b];
+    #pragma unroll
     for (int j = 0; j < b; j++) r[j] = vid[(tid / 16) * b * 2 + j * 2];
+    #pragma unroll
     for (int j = 0; j < b; j++) {
         if ((tid & 15) < CSD16 / 16) {
-            utils_t::_ldgsts_128b_async(vdst + ((tid / 16) * b + j) * CSD16 + (tid & 15) * 16,
+            utils_t::_ldgsts_128b_async(vdst + ((tid / 16) * b + j) * SH_STRIDE + (tid & 15) * 16,
                                         vec_pad16 + r[j] * (uint64_t) CSD16 + (tid & 15) * 16);
         }
     }
@@ -201,7 +221,7 @@ static __device__ __forceinline__ void _l1_vec_pfch(int8_t *vdst, const int8_t *
 }
 template <int32_t layer>
 static __device__ __forceinline__ void _rbuc_2_sbuc(int32_t *sbuc_num, uint32_t *sbuc, int32_t *rbuc, 
-                                                    int32_t *center_ind, uint32_t wid, uint32_t lid) {
+                                                    const int32_t *ctr_ind, uint32_t wid, uint32_t lid) {
     uint32_t b_size = sbuc_num[wid];
 
     uint32_t db[2 * C_batch];
@@ -227,10 +247,13 @@ static __device__ __forceinline__ void _rbuc_2_sbuc(int32_t *sbuc_num, uint32_t 
     uint32_t *wsbuc = sbuc + wid * sbuc_size;
     int pos = 2 * (b_size + rpos);
     for (int i = 0; i < 2 * C_batch; i++) {
-        if (rbuc[i * rbuc_size + 1] >= 0 && pos + 1 < sbuc_size) { wsbuc[pos] = center_ind[i]; wsbuc[pos + 1] = rbuc[i * rbuc_size + 1]; }
-        if (rbuc[i * rbuc_size + 2] >= 0 && pos + 3 < sbuc_size) { wsbuc[pos + 2] = center_ind[i]; wsbuc[pos + 3] = rbuc[i * rbuc_size + 2]; }
-        if (rbuc[i * rbuc_size + 0] >= 0 && pos + 5 < sbuc_size) { wsbuc[pos + 4] = center_ind[i]; wsbuc[pos + 5] = rbuc[i * rbuc_size + 0]; }
-        pos += db[i] * 2;
+        if (db[i]) {
+            const uint32_t c_id = (uint32_t)ctr_ind[wid * C_batch * 16 + (i >> 1) * 16 + (lid >> 2) + ((i & 1) << 3)];
+            if (rbuc[i * rbuc_size + 1] >= 0 && pos + 1 < sbuc_size) { wsbuc[pos] = c_id; wsbuc[pos + 1] = rbuc[i * rbuc_size + 1]; }
+            if (rbuc[i * rbuc_size + 2] >= 0 && pos + 3 < sbuc_size) { wsbuc[pos + 2] = c_id; wsbuc[pos + 3] = rbuc[i * rbuc_size + 2]; }
+            if (rbuc[i * rbuc_size + 0] >= 0 && pos + 5 < sbuc_size) { wsbuc[pos + 4] = c_id; wsbuc[pos + 5] = rbuc[i * rbuc_size + 0]; }
+            pos += db[i] * 2;
+        }
     }
 
     for (int i = 0; i < 2 * C_batch * rbuc_size; i++) rbuc[i] = 0xffffffff;
@@ -240,6 +263,7 @@ static __device__ __forceinline__ void _sbuc_2_gbuc(int *out, int *num_out, int 
     __syncwarp();
     
     int b_size = sbuc_num[wid];
+    if (b_size == 0) return;
     if (b_size > sbuc_size / 2) b_size = sbuc_size / 2;
     int pos;
     if (lid == 0) {
@@ -318,9 +342,6 @@ __global__ void _reduce_kernel(int *out, int *num_out, int out_max_size,
 
     /// registers
     int32_t center_th[C_batch * 2];
-    int32_t center_ind[C_batch * 2];
-    int32_t thread_norm[V_batch * 4];
-    int32_t thread_ind[V_batch * 4];
     int32_t rbuc[C_batch * 2 * rbuc_size];
 
     /// memory
@@ -356,11 +377,15 @@ __global__ void _reduce_kernel(int *out, int *num_out, int out_max_size,
     #define next_norm_bias (layer ? ((curr_norm_bias + pfch_norm_xor) % (3 * pfch_norm_xor)) : (curr_norm_bias ^ pfch_norm_xor))
 
     /// main loop
+    constexpr int K32 = CSD16 / 32;
+    constexpr bool HAS_K16 = (CSD16 & 16) != 0;
+    constexpr int SH_STRIDE = imma_smem_stride(CSD16);
     while (task + unit < n) {
-        wma_t center_frag[C_batch][vec_nbytes / 16];
+        mma_a_k32_t center_frag[C_batch][K32];
+        mma_a_k16_t center_tail[C_batch];
 
-        _head_prep<layer>(ctr_ind, ctr_th, center_ind, center_th, vnorm, task, goal_norm, wid, lid, tid);
-        _task_head<layer>(rbuc, center_frag, center_th, sh_vec, vec_pad16, ctr_ind, ctr_th, goal_norm, wid, lid, CSD16);
+        _head_prep<layer>(ctr_ind, ctr_th, center_th, vnorm, task, goal_norm, wid, lid, tid);
+        _task_head<layer, CSD16>(rbuc, center_frag, center_tail, center_th, sh_vec, vec_pad16, ctr_ind, ctr_th, goal_norm, wid, lid);
         unacc_iters += unit / batchVecs;
 
         uint32_t ind = task + unit;
@@ -371,15 +396,13 @@ __global__ void _reduce_kernel(int *out, int *num_out, int out_max_size,
             _l1_vid_pfch(sh_norm, vnorm + 2 * ind, tid);
             utils_t::_wait_async_group();
             __syncthreads();
-            _l1_vec_pfch(sh_vec, vec_pad16, sh_norm, tid, CSD16);
+            _l1_vec_pfch<CSD16>(sh_vec, vec_pad16, sh_norm, tid);
             _l1_vid_pfch(sh_norm + pfch_norm_xor, vnorm + 2 * ind + batchVecs * 2, tid);
         } else {
-            _l0_vec_pfch(sh_norm, sh_vec, vnorm + ind, vec_pad16 + ind * CSD16, tid, CSD16);
+            _l0_vec_pfch<CSD16>(sh_norm, sh_vec, vnorm + ind, vec_pad16 + ind * CSD16, tid);
         }
         utils_t::_wait_async_group();
         __syncthreads();
-
-        _normth_prep<layer>(thread_norm, thread_ind, sh_norm, lid);
 
         while (ind < n) {
             if (layer) {
@@ -387,37 +410,69 @@ __global__ void _reduce_kernel(int *out, int *num_out, int out_max_size,
                     _l1_vid_pfch(sh_norm + pfch_norm_bias, vnorm + 2 * ind + batchVecs * 4, tid);
                 }
                 if (ind + batchVecs < n) {
-                    _l1_vec_pfch(sh_vec + pfch_vec_bias, vec_pad16, sh_norm + next_norm_bias, tid, CSD16);
+                    _l1_vec_pfch<CSD16>(sh_vec + pfch_vec_bias, vec_pad16, sh_norm + next_norm_bias, tid);
                 }
             } else if (ind + batchVecs < n) {
-                _l0_vec_pfch(sh_norm + pfch_norm_bias, sh_vec + pfch_vec_bias, vnorm + ind + batchVecs, 
-                                     vec_pad16 + (ind + batchVecs) * CSD16, tid, CSD16); 
+                _l0_vec_pfch<CSD16>(sh_norm + pfch_norm_bias, sh_vec + pfch_vec_bias, vnorm + ind + batchVecs, 
+                                     vec_pad16 + (ind + batchVecs) * CSD16, tid); 
             }
 
+            const int32_t *curr_norm_ptr = sh_norm + curr_norm_bias;
+            #pragma unroll
             for (int j = 0; j < V_batch; j++) {
-                wacc_t dp_frag[C_batch];
-                wmb_t vec_frag[CSD16 / 16];
-                for (int l = 0; l < CSD16; l += 16) {
-                    wmma::load_matrix_sync(vec_frag[l / 16], sh_vec + curr_vec_bias + CSD16 * 16 * j + l, CSD16);
+                mma_b_k32_t vec_frag[K32];
+                mma_b_k16_t vec_tail;
+                #pragma unroll
+                for (int l = 0; l < K32; l++) {
+                    imma_ldmatrix_b_32x16(vec_frag[l], sh_vec + curr_vec_bias + SH_STRIDE * 16 * j + l * 32, SH_STRIDE, lid);
                 }
+                if constexpr (HAS_K16) {
+                    imma_ldmatrix_b_16x16(vec_tail, sh_vec + curr_vec_bias + SH_STRIDE * 16 * j + K32 * 32, SH_STRIDE, lid);
+                }
+                int32_t tn0, tn1, tn2, tn3, ti0, ti1, ti2, ti3;
+                if constexpr (layer) {
+                    const int nbase = j * 32 + (lid & 3) * 4;
+                    ti0 = curr_norm_ptr[nbase + 0];
+                    tn0 = curr_norm_ptr[nbase + 1];
+                    ti1 = curr_norm_ptr[nbase + 2];
+                    tn1 = curr_norm_ptr[nbase + 3];
+                    ti2 = curr_norm_ptr[nbase + 16];
+                    tn2 = curr_norm_ptr[nbase + 17];
+                    ti3 = curr_norm_ptr[nbase + 18];
+                    tn3 = curr_norm_ptr[nbase + 19];
+                } else {
+                    const int nbase = j * 16 + (lid & 3) * 2;
+                    tn0 = curr_norm_ptr[nbase + 0];
+                    tn1 = curr_norm_ptr[nbase + 1];
+                    tn2 = curr_norm_ptr[nbase + 8];
+                    tn3 = curr_norm_ptr[nbase + 9];
+                    const int32_t ib = (int32_t)(ind + j * 16 + (lid & 3) * 2);
+                    ti0 = ib + 0;
+                    ti1 = ib + 1;
+                    ti2 = ib + 8;
+                    ti3 = ib + 9;
+                }
+                #pragma unroll
                 for (int i = 0; i < C_batch; i++) {
-                    for (int k = 0; k < 8; k++) dp_frag[i].x[k] = center_th[i * 2 + (k & 2) / 2];
-                    for (int l = 0; l < CSD16; l += 16) {
-                        wmma::mma_sync(dp_frag[i], center_frag[i][l / 16], vec_frag[l / 16], dp_frag[i]);
+                    int32_t dp[8];
+                    imma_16x16x32_init(dp, center_frag[i][0], vec_frag[0], center_th[i * 2 + 0], center_th[i * 2 + 1]);
+                    #pragma unroll
+                    for (int l = 1; l < K32; l++) {
+                        imma_16x16x32(dp, center_frag[i][l], vec_frag[l]);
                     }
-                    for (int k = 0; k < 8; k++) {
-                        #if USE_IF
-                        if (dp_frag[i].x[k] >= thread_norm[j * 4 + (k & 1) + (k & 4) / 2]) 
-                            rbuc[(i * 2 + (k & 2) / 2) * rbuc_size] = layer ? thread_ind[j * 4 + (k & 1) + (k & 4) / 2] : 
-                                                                 (ind + j * 16 + (k & 4) * 2 + (k & 1) + (lid & 3) * 2);
-                        #else
-                        int32_t cmp = dp_frag[i].x[k] - thread_norm[j * 4 + (k & 1) + (k & 4) / 2];
-                        int32_t entry = layer ? thread_ind[j * 4 + (k & 1) + (k & 4) / 2] : 
-                                                (ind + j * 16 + (k & 4) * 2 + (k & 1) + (lid & 3) * 2);
-                        int32_t val = (cmp & 0x80000000) | entry;
-                        rbuc[(i * 2 + (k & 2) / 2) * rbuc_size] = max(rbuc[(i * 2 + (k & 2) / 2) * rbuc_size], val);
-                        #endif
+                    if constexpr (HAS_K16) {
+                        imma_16x16x16(dp, center_tail[i], vec_tail);
                     }
+                    int32_t &r0 = rbuc[(i * 2 + 0) * rbuc_size];
+                    int32_t &r1 = rbuc[(i * 2 + 1) * rbuc_size];
+                    r0 = (dp[0] >= tn0) ? ti0 : r0;
+                    r0 = (dp[1] >= tn1) ? ti1 : r0;
+                    r0 = (dp[4] >= tn2) ? ti2 : r0;
+                    r0 = (dp[5] >= tn3) ? ti3 : r0;
+                    r1 = (dp[2] >= tn0) ? ti0 : r1;
+                    r1 = (dp[3] >= tn1) ? ti1 : r1;
+                    r1 = (dp[6] >= tn2) ? ti2 : r1;
+                    r1 = (dp[7] >= tn3) ? ti3 : r1;
                 }
                 if (j == 2) {
                     utils_t::_wait_async_group();
@@ -426,11 +481,9 @@ __global__ void _reduce_kernel(int *out, int *num_out, int out_max_size,
             }
 
             _update_rbuc<layer>(rbuc);
-
-            _normth_prep<layer>(thread_norm, thread_ind, sh_norm + next_norm_bias, lid);
             
             if (!(++unacc_iters % sbuc_freq) || ind + batchVecs >= n) {
-                _rbuc_2_sbuc<layer>(sbuc_num, sbuc, rbuc, center_ind, wid, lid);
+                _rbuc_2_sbuc<layer>(sbuc_num, sbuc, rbuc, ctr_ind, wid, lid);
             }
 
             if (unacc_iters >= gbuc_freq) {

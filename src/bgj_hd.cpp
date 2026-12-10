@@ -108,6 +108,10 @@ template <class logger_t> bwc_manager_tmpl<logger_t>::bwc_manager_tmpl(
     // this does not change primary-pool or GPU-native HBM caching.
     if (const char *env = getenv("HD_BWC_LAZY_SYNC"))
         this->_lazy_sync = atoi(env) != 0;
+#if HD_H200X2_256G_CACHE_PROFILE
+    else
+        this->_lazy_sync = false;
+#endif
     fprintf(stdout, "[BWC] lazy_sync=%d host_cache_chunks=%ld\n",
             this->_lazy_sync ? 1 : 0, this->_max_cached_chunks);
     fflush(stdout);
@@ -140,7 +144,8 @@ template <class logger_t> void bwc_manager_tmpl<logger_t>::configure_hbm_cache(b
     if (_hbm_enabled) return;
 
     const char *env_gb = getenv("HD_HBM_BWC_GB");
-    const double requested_gb = env_gb ? atof(env_gb) : 12.0;
+    const double requested_gb = env_gb ? atof(env_gb)
+        : (HD_H200X2_256G_CACHE_PROFILE ? 24.0 : 12.0);
     if (requested_gb <= 0.0 || hw::gpu_num <= 0) return;
 
     const size_t gib = 1ULL << 30;
@@ -200,7 +205,8 @@ template <class logger_t> void bwc_manager_tmpl<logger_t>::configure_gpu_native_
     _gpu_native_max_chunks = 0;
 
     const char *env = getenv("HD_GPU_NATIVE_BWC");
-    const bool requested = enable && env && atol(env) != 0 && !mpi_sieve_active();
+    const bool env_enabled = env ? (atol(env) != 0) : (HD_H200X2_256G_CACHE_PROFILE != 0);
+    const bool requested = enable && env_enabled && !mpi_sieve_active();
     const char *int4_env = getenv("HD_INT4_BUCKETS");
     if (!requested || !_hbm_enabled || max_bucket_nvecs <= 0) return;
     if (int4_env && atol(int4_env) != 0) {
@@ -1344,7 +1350,7 @@ template <class logger_t> swc_manager_tmpl<logger_t>::swc_manager_tmpl(Pool_hd_t
     const long requested_chunks = _max_cached_chunks;
     const char *eager_env = getenv("HD_EAGER_HOST_ARENA");
     const bool eager = eager_env && atoi(eager_env) != 0;
-    if (eager || HD_A100X4_500G_CACHE_PROFILE) {
+    if (eager || HD_STAGED_HOST_ARENA) {
         // Borrowed SWC slots are already inside the combined arena. Do not
         // count the unused PWC reservation twice and allocate extra host RAM.
         const long host_pool = std::min(__swc_phase_pool_chunks(p),

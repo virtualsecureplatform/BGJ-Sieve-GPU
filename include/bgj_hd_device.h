@@ -36,10 +36,18 @@ static_assert(HD_FILTER_TASK_VECS >= 65536 &&
               "HD_FILTER_TASK_VECS must be a power of two >= 65536");
 constexpr int filter_taskVecs   = HD_FILTER_TASK_VECS;
 constexpr int fpv_shmem         = 68608;
+#if HD_H200X2_256G_CACHE_PROFILE
+constexpr int fpv_blocks        = 128;
+#else
 constexpr int fpv_blocks        = 64;
+#endif
 constexpr int fpv_threads       = 256;
 constexpr int fcs_shmem         = 0;
+#if HD_H200X2_256G_CACHE_PROFILE
+constexpr int fcs_blocks        = 128;
+#else
 constexpr int fcs_blocks        = 64;
+#endif
 constexpr int fcs_threads       = 256;
 
 template <uint32_t CSD16, uint32_t ESD8>
@@ -80,7 +88,11 @@ struct buc_traits_t {
 
 
     static constexpr unsigned int vec_nbytes    = Pool_hd_t::vec_nbytes;
+#if HD_H200X2_256G_CACHE_PROFILE
+    static constexpr unsigned int kernelBlocks  = 64;
+#else
     static constexpr unsigned int kernelBlocks  = 32;
+#endif
     static constexpr unsigned int ldWarps       = 8;
     static constexpr unsigned int blockWarps    = 8;
     static constexpr unsigned int blockThreads  = blockWarps * 32;
@@ -150,7 +162,11 @@ struct red_traits_t {
     static  bk_kernel_t rep_kernel_chooser(int CSD16, int batch2, int strategy);
 
     static constexpr unsigned int vec_nbytes    = 176;
+#if HD_H200X2_256G_CACHE_PROFILE
+    static constexpr unsigned int kernelBlocks  = 128;
+#else
     static constexpr unsigned int kernelBlocks  = 64;
+#endif
     static constexpr unsigned int ldWarps       = 8;
     static constexpr unsigned int blockWarps    = 8;
     static constexpr unsigned int blockThreads  = blockWarps * 32;
@@ -332,6 +348,7 @@ struct buc_buffer_holder_t {
     int h2d(int tid, chunk_t *chunk);
     int run(int tid);
     int out(int tid, int bid, int *num, int **entry);
+    void ensure_host_entries(int tid);
     bool gpu_native_reserve(int tid, int bid, int bucket_id, int entry_size);
     int gpu_native_begin(int tid);
     int gpu_native_wait(int tid);
@@ -365,6 +382,7 @@ struct buc_buffer_holder_t {
 
     bool gpu_native = false;
     bool gpu_native_verify_enabled = false;
+    bool h_out_entries_ready[BUC_MAX_NUM_THREADS] = {};
     int gpu_native_verify_stride = 1;
     bwc_gpu_write_desc_t **h_gpu_write = NULL, **d_gpu_write = NULL;
     int32_t **d_gpu_write_norm = NULL;

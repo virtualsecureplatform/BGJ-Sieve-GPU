@@ -33,30 +33,31 @@ static __device__ __forceinline__ void _tail_mask(int32_t *vnorm, int n, uint32_
         __syncthreads();
     }
 }
-template <int32_t layer>
-static __device__ __forceinline__ void _center_load(wma_t center_frag[][traits::vec_nbytes / 16], const int8_t *warp_center, 
-                                                    uint32_t wid, uint32_t lid, uint32_t batchsize, uint32_t CSD16) {
-    // WMMA loads are warp collective. Inactive warps must not issue a load:
-    // clearing the fragment afterwards does not make an out-of-bounds read safe.
-    const bool active = wid * C_batch * 16 < blockCenters;
-    for (int b = 0; b < C_batch * 16; b += 16) {
-        for (int i = 0; i < CSD16; i += 16) {
-            if (active)
-                wmma::load_matrix_sync(center_frag[b / 16][i / 16], warp_center + b * CSD16 + i, CSD16);
-            else
-                wmma::fill_fragment(center_frag[b / 16][i / 16], 0);
-        }
-    }
-    if (blockCenters < blockThreads / 2) {
-        if (wid * 16 >= blockCenters) 
-            for (int i = 0; i < CSD16; i += 16) wmma::fill_fragment(center_frag[0][i / 16], 0);
-        if (blockCenters < 16 && wid == 0) {
-            for (int i = 0; i < CSD16; i += 16) {
-                for (int j = 4; j < 8; j++) center_frag[0][i / 16].x[j] = 0;
-                if (lid >= blockCenters * 4) {
-                    for (int j = 0; j < 4; j++) center_frag[0][i / 16].x[j] = 0;
-                }
+template <int32_t layer, int32_t CSD16>
+static __device__ __forceinline__ void _center_load(mma_a_k32_t center_frag[][CSD16 / 32],
+                                                    mma_a_k16_t center_tail[], const int8_t *warp_center, 
+                                                    uint32_t wid, uint32_t lid, uint32_t batchsize) {
+    constexpr int K32 = CSD16 / 32;
+    constexpr bool HAS_K16 = (CSD16 & 16) != 0;
+    const int warp_row0 = (int)(wid * C_batch * 16);
+    #pragma unroll
+    for (int b = 0; b < (int)C_batch; b++) {
+        const int rem_rows = (int)blockCenters - (warp_row0 + b * 16);
+        const int valid_rows = rem_rows > 16 ? 16 : (rem_rows > 0 ? rem_rows : 0);
+        const bool active = valid_rows > 0;
+        const int8_t *ptr = warp_center + b * 16 * CSD16;
+        if (active) {
+            #pragma unroll
+            for (int l = 0; l < K32; l++) {
+                imma_load_global_a_16x32(center_frag[b][l], ptr + l * 32, CSD16, valid_rows, lid);
             }
+            if constexpr (HAS_K16) {
+                imma_load_global_a_16x16(center_tail[b], ptr + K32 * 32, CSD16, valid_rows, lid);
+            }
+        } else {
+            #pragma unroll
+            for (int l = 0; l < K32; l++) center_frag[b][l] = {};
+            if constexpr (HAS_K16) center_tail[b] = {};
         }
     }
 }
@@ -121,10 +122,12 @@ static __device__ __forceinline__ void _normth_prep(int *ndst, int *tdst, int *s
         }
     }
 }
-template <int32_t layer>
-static __device__ __forceinline__ void _pfched_unpk(void *_wdst, void *_wsrc, uint32_t CSD, uint32_t lid, uint32_t CSD16) {
+template <int32_t layer, int32_t CSD16>
+static __device__ __forceinline__ void _pfched_unpk(void *_wdst, void *_wsrc, uint32_t CSD, uint32_t lid) {
+    constexpr int SH_STRIDE = imma_smem_stride(CSD16);
     int *wdst = (int *)_wdst;
     int *wsrc = (int *)_wsrc;
+    #pragma unroll
     for (int i = 0; i < CSD16 / 16; i++) {
         int job = i * 32 + lid;
         int vid = job / (CSD16 / 4);
@@ -132,7 +135,7 @@ static __device__ __forceinline__ void _pfched_unpk(void *_wdst, void *_wsrc, ui
         int msk = 0xffffffff >> max(0, 32 * pos - 8 * (int)CSD + 32);
         int val0 = wsrc[(CSD * vid + 4 * pos) / 4 + 0];
         int val1 = wsrc[(CSD * vid + 4 * pos) / 4 + 1];
-        wdst[job] = __funnelshift_r(val0, val1, 8 * (CSD * vid)) & msk;
+        wdst[vid * (SH_STRIDE / 4) + pos] = __funnelshift_r(val0, val1, 8 * (CSD * vid)) & msk;
     }
 }
 template <int32_t layer>
@@ -312,11 +315,24 @@ static __device__ __forceinline__ void _sbuc_2_gbuc(uint32_t *bgbuc_num, uint32_
         }
     }
 }
-static __device__ __forceinline__ void _store_pad16(int8_t *wdst, int8_t *wsrc, uint32_t lid, uint32_t CSD16) {
-    int int4_per_warp = batchVecs * CSD16 / blockWarps / sizeof(int4);
-    if (lid < int4_per_warp) ((int4 *)wdst)[lid] = ((int4 *)wsrc)[lid];
-    if (lid + 32 < int4_per_warp) ((int4 *)wdst)[lid + 32] = ((int4 *)wsrc)[lid + 32];
-    if (lid + 64 < int4_per_warp) ((int4 *)wdst)[lid + 64] = ((int4 *)wsrc)[lid + 64];
+template <int32_t CSD16>
+static __device__ __forceinline__ void _store_pad16(int8_t *wdst, int8_t *wsrc, uint32_t lid) {
+    constexpr int SH_STRIDE = imma_smem_stride(CSD16);
+    constexpr int chunks_per_vec = CSD16 / 16;
+    constexpr int total_chunks = (batchVecs / blockWarps) * chunks_per_vec;
+    #pragma unroll
+    for (int off = 0; off < total_chunks; off += 32) {
+        const int idx = off + (int)lid;
+        if (idx < total_chunks) {
+            if constexpr (SH_STRIDE == CSD16) {
+                ((int4 *)wdst)[idx] = ((int4 *)wsrc)[idx];
+            } else {
+                const int v = idx / chunks_per_vec;
+                const int c = idx % chunks_per_vec;
+                ((int4 *)(wdst + v * CSD16))[c] = ((int4 *)(wsrc + v * SH_STRIDE))[c];
+            }
+        }
+    }
 }
 static __device__ __forceinline__ void _l2_vid_pfch(int *dst, int *src, uint32_t wid, uint32_t lid, uint32_t batchsize) {
     int int2_per_warp = batchVecs / blockWarps;
@@ -327,18 +343,22 @@ static __device__ __forceinline__ void _l2_vid_pfch(int *dst, int *src, uint32_t
 
     utils_t::_commit_async_group();
 }
+template <int32_t CSD16>
 static __device__ __forceinline__ void _l2_vec_pfch(int8_t *vdst, int8_t *vec16, int32_t *sh_norm, uint32_t wid, 
-                                                    uint32_t lid, uint32_t batchsize, uint32_t CSD16) {
+                                                    uint32_t lid, uint32_t batchsize) {
+    constexpr int SH_STRIDE = imma_smem_stride(CSD16);
     int bias = wid * (batchVecs / blockWarps) + (lid & 16) / 4;
     int  *lnid  = sh_norm + bias * 2;
-    int4 *lvdst = (int4 *)(vdst + CSD16 * bias);
+    int4 *lvdst = (int4 *)(vdst + SH_STRIDE * bias);
     
     int r[4];
+    #pragma unroll
     for (int i = 0; i < 4; i++) r[i] = lnid[2 * i];
 
+    #pragma unroll
     for (int i = 0; i < 4; i++) {
         if ((lid & 15) < CSD16 / 16) {
-            utils_t::_ldgsts_128b_async(lvdst + i * CSD16 / 16 + (lid & 15), vec16 + r[i] * (uint64_t) CSD16 + (lid & 15) * 16);
+            utils_t::_ldgsts_128b_async(lvdst + i * (SH_STRIDE / 16) + (lid & 15), vec16 + r[i] * (uint64_t) CSD16 + (lid & 15) * 16);
         }
     }
     utils_t::_commit_async_group();
@@ -381,9 +401,13 @@ __global__ void _bucket_kernel(uint32_t *__restrict__ out, int out_max_size, int
     constexpr unsigned int use_if       = layer == 1 ? traits::l1_use_if : traits::l2_use_if;
 
     /// registers
+    constexpr int K32 = CSD16 / 32;
+    constexpr bool HAS_K16 = (CSD16 & 16) != 0;
+    constexpr int SH_STRIDE = imma_smem_stride(CSD16);
     int32_t thread_th[V_batch * 4];
     int32_t thread_norm[V_batch * 4 * ((layer == 2 && use_if) ? 2 : 1)];
-    wma_t center_frag[C_batch][vec_nbytes / 16];
+    mma_a_k32_t center_frag[C_batch][K32];
+    mma_a_k16_t center_tail[C_batch];
     uint32_t rbuc[C_batch * 2 * 2 * (layer ? 2 : 1)];
 
     /// memory
@@ -428,7 +452,7 @@ __global__ void _bucket_kernel(uint32_t *__restrict__ out, int out_max_size, int
 
     /// load center vectors
     const int8_t *warp_center = center + ((blockIdx.x % blockTypes) * blockCenters + (C_batch * wid) * 16) * CSD16;
-    _center_load<layer>(center_frag, warp_center, wid, lid, batchsize, CSD16);
+    _center_load<layer, CSD16>(center_frag, center_tail, warp_center, wid, lid, batchsize);
 
     /// clear buckets
     _buffer_init<layer>(sbuc_num, sh_vec, tid, batchsize);
@@ -449,11 +473,11 @@ __global__ void _bucket_kernel(uint32_t *__restrict__ out, int out_max_size, int
     if (layer == 2) {
         _l2_vid_pfch(sh_norm + pfch_norm_xor, gnidld_src, wid, lid, batchsize);
         gnidld_src += 2 * stride;
-        _l2_vec_pfch(sh_vec, vec_pad16, sh_norm, wid, lid, batchsize, CSD16);
+        _l2_vec_pfch<CSD16>(sh_vec, vec_pad16, sh_norm, wid, lid, batchsize);
         utils_t::_wait_async_group();
     } else if (wid < traits::ldWarps) {
         #if UNPACK_INCLUDED
-        _pfched_unpk<layer>(sh_vec + CSD16 * (batchVecs / traits::ldWarps) * wid, wgvld_dst, CSD, lid, CSD16);
+        _pfched_unpk<layer, CSD16>(sh_vec + SH_STRIDE * (batchVecs / traits::ldWarps) * wid, wgvld_dst, CSD, lid);
         #endif
     }
     __syncthreads();
@@ -466,8 +490,8 @@ __global__ void _bucket_kernel(uint32_t *__restrict__ out, int out_max_size, int
                 _l2_vid_pfch(sh_norm + pfch_norm_bias, gnidld_src, wid, lid, batchsize);
             } 
             if (ind + stride < n) {
-                _l2_vec_pfch(sh_vec + pfch_vec_bias, vec_pad16, sh_norm + curr_norm_bias, 
-                                    wid, lid, batchsize, CSD16);
+                _l2_vec_pfch<CSD16>(sh_vec + pfch_vec_bias, vec_pad16, sh_norm + curr_norm_bias, 
+                                    wid, lid, batchsize);
             }                
         } else if (ind + stride < n && wid < traits::ldWarps) {
             #if UNPACK_INCLUDED
@@ -480,50 +504,97 @@ __global__ void _bucket_kernel(uint32_t *__restrict__ out, int out_max_size, int
         }
 
         for (int j = 0; j < V_batch; j++) {
-            wacc_t dp_frag[C_batch];
-            wmb_t vec_frag[CSD16 / 16];
-            for (int l = 0; l < CSD16; l += 16) {
-                wmma::load_matrix_sync(vec_frag[l / 16], sh_vec + curr_vec_bias + CSD16 * 16 * j + l, CSD16);
+            mma_b_k32_t vec_frag[K32];
+            mma_b_k16_t vec_tail;
+            #pragma unroll
+            for (int l = 0; l < K32; l++) {
+                imma_ldmatrix_b_32x16(vec_frag[l], sh_vec + curr_vec_bias + SH_STRIDE * 16 * j + l * 32, SH_STRIDE, lid);
             }
+            if constexpr (HAS_K16) {
+                imma_ldmatrix_b_16x16(vec_tail, sh_vec + curr_vec_bias + SH_STRIDE * 16 * j + K32 * 32, SH_STRIDE, lid);
+            }
+            const int32_t th0 = thread_th[j * 4 + 0];
+            const int32_t th1 = thread_th[j * 4 + 1];
+            const int32_t th2 = thread_th[j * 4 + 2];
+            const int32_t th3 = thread_th[j * 4 + 3];
+            #pragma unroll
             for (int i = 0; i < C_batch; i++) {
-                wmma::fill_fragment(dp_frag[i], 0);
-                for (int l = 0; l < CSD16; l += 16) {
-                    wmma::mma_sync(dp_frag[i], center_frag[i][l / 16], vec_frag[l / 16], dp_frag[i]);
+                int32_t dp[8];
+                imma_16x16x32_zero(dp, center_frag[i][0], vec_frag[0]);
+                #pragma unroll
+                for (int l = 1; l < K32; l++) {
+                    imma_16x16x32(dp, center_frag[i][l], vec_frag[l]);
                 }
-                for (int k = 0; k < 8; k++) {
-                    if (layer == 0) {
-                        uint32_t cmp = ((abs(dp_frag[i].x[k]) - thread_th[j * 4 + (k & 1) + (k & 4) / 2])) & 0x80000000;
-                        uint32_t entry = ((uint32_t)dp_frag[i].x[k] >> 31) + 2 * (ind + j * 16 + (lid & 3) * 2 + (k & 1) + (k & 4) * 2);
-                        int32_t val = entry | cmp;
-                        int32_t tmp = min((int)rbuc[i * 2 * 2 + (k & 2) + 0], val);
-                        rbuc[i * 2 * 2 + (k & 2) + 0] = max((int)rbuc[i * 2 * 2 + (k & 2) + 0], val);
-                        rbuc[i * 2 * 2 + (k & 2) + 1] = max((int)rbuc[i * 2 * 2 + (k & 2) + 1], tmp);
-                    } else {
-                        if (use_if) {
-                            if (dp_frag[i].x[k] > thread_th[j * 4 + (k & 1) + (k & 4) / 2]) {
-                                uint32_t entry, norm;
-                                if (layer == 1) {
-                                    entry = ind + j * 16 + (k & 1) + (k & 4) * 2;
-                                    norm = thread_norm[j * 4 + (k & 1) + (k & 4) / 2];
-                                } else {
-                                    entry = thread_norm[j * 8 + (k & 1) * 2 + (k & 4) + 0];
-                                    norm  = thread_norm[j * 8 + (k & 1) * 2 + (k & 4) + 1];
-                                }
-                                if (rbuc[(i * 2 + (k & 2) / 2) * 4 + 0] == 0xffffffff) {
-                                    rbuc[(i * 2 + (k & 2) / 2) * 4 + 0] = entry;
-                                    rbuc[(i * 2 + (k & 2) / 2) * 4 + 1] = norm;
-                                } else {
-                                    rbuc[(i * 2 + (k & 2) / 2) * 4 + 2] = entry;
-                                    rbuc[(i * 2 + (k & 2) / 2) * 4 + 3] = norm;
+                if constexpr (HAS_K16) {
+                    imma_16x16x16(dp, center_tail[i], vec_tail);
+                }
+                if constexpr (layer == 0) {
+                    const bool any_hit =
+                        (abs(dp[0]) >= th0) | (abs(dp[1]) >= th1) | (abs(dp[2]) >= th0) | (abs(dp[3]) >= th1) |
+                        (abs(dp[4]) >= th2) | (abs(dp[5]) >= th3) | (abs(dp[6]) >= th2) | (abs(dp[7]) >= th3);
+                    if (__any_sync(0xffffffff, any_hit)) {
+                        if (any_hit) {
+                            #pragma unroll
+                            for (int k = 0; k < 8; k++) {
+                                const int32_t th = (k & 4) ? ((k & 1) ? th3 : th2) : ((k & 1) ? th1 : th0);
+                                if (abs(dp[k]) >= th) {
+                                    int32_t val = (int32_t)(((uint32_t)dp[k] >> 31) + 2 * (ind + j * 16 + (lid & 3) * 2 + (k & 1) + (k & 4) * 2));
+                                    int32_t r0 = (int32_t)rbuc[i * 4 + (k & 2) + 0];
+                                    int32_t r1 = (int32_t)rbuc[i * 4 + (k & 2) + 1];
+                                    int32_t tmp = min(r0, val);
+                                    rbuc[i * 4 + (k & 2) + 0] = (uint32_t)max(r0, val);
+                                    rbuc[i * 4 + (k & 2) + 1] = (uint32_t)max(r1, tmp);
                                 }
                             }
-                        } else {
-                            uint32_t cmp = (dp_frag[i].x[k] - thread_th[j * 4 + (k & 1) + (k & 4) / 2]) & 0x80000000;
-                            uint32_t entry = j * 16 + (k & 1) + (k & 4) * 2;
-                            int32_t val = entry | cmp;
-                            int32_t tmp = min((int)rbuc[(i * 2 + (k & 2) / 2) * 4 + 0], val);
-                            rbuc[(i * 2 + (k & 2) / 2) * 4 + 0] = max((int)rbuc[(i * 2 + (k & 2) / 2) * 4 + 0], val);
-                            rbuc[(i * 2 + (k & 2) / 2) * 4 + 2] = max((int)rbuc[(i * 2 + (k & 2) / 2) * 4 + 2], tmp);
+                        }
+                    }
+                } else if constexpr (use_if) {
+                    const bool any_hit =
+                        (dp[0] > th0) | (dp[1] > th1) | (dp[2] > th0) | (dp[3] > th1) |
+                        (dp[4] > th2) | (dp[5] > th3) | (dp[6] > th2) | (dp[7] > th3);
+                    if (__any_sync(0xffffffff, any_hit)) {
+                        if (any_hit) {
+                            #pragma unroll
+                            for (int k = 0; k < 8; k++) {
+                                const int32_t th = (k & 4) ? ((k & 1) ? th3 : th2) : ((k & 1) ? th1 : th0);
+                                if (dp[k] > th) {
+                                    uint32_t entry, norm;
+                                    if constexpr (layer == 1) {
+                                        entry = ind + j * 16 + (k & 1) + (k & 4) * 2;
+                                        norm = thread_norm[j * 4 + (k & 1) + (k & 4) / 2];
+                                    } else {
+                                        entry = thread_norm[j * 8 + (k & 1) * 2 + (k & 4) + 0];
+                                        norm  = thread_norm[j * 8 + (k & 1) * 2 + (k & 4) + 1];
+                                    }
+                                    if (rbuc[(i * 2 + (k & 2) / 2) * 4 + 0] == 0xffffffff) {
+                                        rbuc[(i * 2 + (k & 2) / 2) * 4 + 0] = entry;
+                                        rbuc[(i * 2 + (k & 2) / 2) * 4 + 1] = norm;
+                                    } else {
+                                        rbuc[(i * 2 + (k & 2) / 2) * 4 + 2] = entry;
+                                        rbuc[(i * 2 + (k & 2) / 2) * 4 + 3] = norm;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    const bool any_hit =
+                        (dp[0] >= th0) | (dp[1] >= th1) | (dp[2] >= th0) | (dp[3] >= th1) |
+                        (dp[4] >= th2) | (dp[5] >= th3) | (dp[6] >= th2) | (dp[7] >= th3);
+                    if (__any_sync(0xffffffff, any_hit)) {
+                        if (any_hit) {
+                            #pragma unroll
+                            for (int k = 0; k < 8; k++) {
+                                const int32_t th = (k & 4) ? ((k & 1) ? th3 : th2) : ((k & 1) ? th1 : th0);
+                                if (dp[k] >= th) {
+                                    int32_t val = (int32_t)(j * 16 + (k & 1) + (k & 4) * 2);
+                                    int32_t r0 = (int32_t)rbuc[(i * 2 + (k & 2) / 2) * 4 + 0];
+                                    int32_t r2 = (int32_t)rbuc[(i * 2 + (k & 2) / 2) * 4 + 2];
+                                    int32_t tmp = min(r0, val);
+                                    rbuc[(i * 2 + (k & 2) / 2) * 4 + 0] = (uint32_t)max(r0, val);
+                                    rbuc[(i * 2 + (k & 2) / 2) * 4 + 2] = (uint32_t)max(r2, tmp);
+                                }
+                            }
                         }
                     }
                 }
@@ -533,8 +604,8 @@ __global__ void _bucket_kernel(uint32_t *__restrict__ out, int out_max_size, int
                 if (layer != 2) {
                     #if UNPACK_INCLUDED
                     __syncwarp();
-                    if (wid < traits::ldWarps) _pfched_unpk<layer>(sh_vec + CSD16 * (batchVecs / traits::ldWarps) * 
-                                                                        wid + pfch_vec_bias, wgvld_dst, CSD, lid, CSD16);
+                    if (wid < traits::ldWarps) _pfched_unpk<layer, CSD16>(sh_vec + SH_STRIDE * (batchVecs / traits::ldWarps) * 
+                                                                        wid + pfch_vec_bias, wgvld_dst, CSD, lid);
                     #endif
                 }
                 __syncthreads();
@@ -555,8 +626,8 @@ __global__ void _bucket_kernel(uint32_t *__restrict__ out, int out_max_size, int
                 _sbuc_2_gbuc<layer>(bgbuc_num, bgbuc, out_max_size, sbuc_num, sbuc, wid, lid, batchsize);
         }
 
-        if (layer == 1) _store_pad16(vec_pad16 + CSD16 * (ind + batchVecs / traits::ldWarps * wid),
-                        sh_vec + CSD16 * (batchVecs / traits::ldWarps) * wid + curr_vec_bias, lid, CSD16);
+        if (layer == 1) _store_pad16<CSD16>(vec_pad16 + CSD16 * (ind + batchVecs / traits::ldWarps * wid),
+                        sh_vec + SH_STRIDE * (batchVecs / traits::ldWarps) * wid + curr_vec_bias, lid);
 
         // The next iteration reuses the old tile for prefetch/unpacking.
         // All warps must finish reading it before any warp can overwrite it.

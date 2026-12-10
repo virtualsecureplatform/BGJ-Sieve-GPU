@@ -4,14 +4,27 @@
 ///////////////// hardware config /////////////////
 #define MULTI_SSD 1
 #define MULTI_GPU 1
+#ifndef HD_GPU_NUM
+#define HD_GPU_NUM 2
+#endif
 struct hw {
     static constexpr int ssd_num = 2;
     static constexpr const char *ssd_name_list[ssd_num] = {"0", "1"};
     static inline const char *ssd_name(int chunk_id) {
         return (chunk_id & 1) ? "1" : "0";
     }
-    static constexpr int gpu_num = 4;
+    static constexpr int gpu_num = HD_GPU_NUM;
+#if HD_GPU_NUM == 1
+    static constexpr const int gpu_id_list[gpu_num] = {0};
+#elif HD_GPU_NUM == 2
+    static constexpr const int gpu_id_list[gpu_num] = {0, 1};
+#elif HD_GPU_NUM == 4
     static constexpr const int gpu_id_list[gpu_num] = {0, 1, 2, 3};
+#elif HD_GPU_NUM == 8
+    static constexpr const int gpu_id_list[gpu_num] = {0, 1, 2, 3, 4, 5, 6, 7};
+#else
+#error "Unsupported HD_GPU_NUM (supported: 1, 2, 4, 8)"
+#endif
     static inline int gpu_ptr(int tid, int num_threads) {
         return (tid * gpu_num) / num_threads;
     }
@@ -88,8 +101,14 @@ struct hw {
 //   completed SVP-160 CSD142 run used zero host-fallback buckets in all 19
 //   stages.  PWC/BWC/SWC reserve 384 GiB in total, leaving substantially more
 //   room for reducer staging and transient solution queues.
-// Build with -DHD_SVP140_CACHE_PROFILE=1 for the 47/32/8 GB profile, or
-// -DHD_A100X4_500G_CACHE_PROFILE=1 for the 364/4/16 GB SVP-163/164 profile.
+//   H200x2 256GB profile: 180/4/16 GB host DRAM + up to ~100 GiB/GPU HBM3e
+//   (native GPU BWC + HBM PWC writeback). On a 251 GiB host with 2x H200 NVL
+//   (141 GB HBM3e each, NV18 NVLink), 200 GiB of staged host arena leaves
+//   ~50 GiB for reducer staging, UID tables, CUDA host memory, and OS cache,
+//   while 280 GiB of HBM3e hosts native buckets and overflow PWC chunks.
+// Build with -DHD_SVP140_CACHE_PROFILE=1 for the 47/32/8 GB profile,
+// -DHD_A100X4_500G_CACHE_PROFILE=1 for the 364/4/16 GB A100x4 profile, or
+// -DHD_H200X2_256G_CACHE_PROFILE=1 (default on this branch) for H200x2 256GB.
 #define ONE_TIME_IO                     1
 #ifndef HD_SVP140_CACHE_PROFILE
 #define HD_SVP140_CACHE_PROFILE         0
@@ -97,9 +116,17 @@ struct hw {
 #ifndef HD_A100X4_500G_CACHE_PROFILE
 #define HD_A100X4_500G_CACHE_PROFILE    0
 #endif
-#if HD_SVP140_CACHE_PROFILE && HD_A100X4_500G_CACHE_PROFILE
+#ifndef HD_H200X2_256G_CACHE_PROFILE
+#if !HD_SVP140_CACHE_PROFILE && !HD_A100X4_500G_CACHE_PROFILE
+#define HD_H200X2_256G_CACHE_PROFILE    1
+#else
+#define HD_H200X2_256G_CACHE_PROFILE    0
+#endif
+#endif
+#if (HD_SVP140_CACHE_PROFILE + HD_A100X4_500G_CACHE_PROFILE + HD_H200X2_256G_CACHE_PROFILE) > 1
 #error "select only one host cache profile"
 #endif
+#define HD_STAGED_HOST_ARENA            (HD_A100X4_500G_CACHE_PROFILE || HD_H200X2_256G_CACHE_PROFILE)
 #if HD_A100X4_500G_CACHE_PROFILE
 #ifndef HD_A100X4_PWC_GB
 #define HD_A100X4_PWC_GB                364
@@ -113,6 +140,19 @@ struct hw {
 #define PWC_DRAM_SLIMIT                 ((uint64_t)HD_A100X4_PWC_GB << 30)
 #define BWC_DRAM_SLIMIT                 ((uint64_t)HD_A100X4_BWC_GB << 30)
 #define SWC_DRAM_SLIMIT                 ((uint64_t)HD_A100X4_SWC_GB << 30)
+#elif HD_H200X2_256G_CACHE_PROFILE
+#ifndef HD_H200X2_PWC_GB
+#define HD_H200X2_PWC_GB                180
+#endif
+#ifndef HD_H200X2_BWC_GB
+#define HD_H200X2_BWC_GB                4
+#endif
+#ifndef HD_H200X2_SWC_GB
+#define HD_H200X2_SWC_GB                16
+#endif
+#define PWC_DRAM_SLIMIT                 ((uint64_t)HD_H200X2_PWC_GB << 30)
+#define BWC_DRAM_SLIMIT                 ((uint64_t)HD_H200X2_BWC_GB << 30)
+#define SWC_DRAM_SLIMIT                 ((uint64_t)HD_H200X2_SWC_GB << 30)
 #elif HD_SVP140_CACHE_PROFILE
 #define PWC_DRAM_SLIMIT                 (47ULL << 30)
 #define BWC_DRAM_SLIMIT                 (32ULL << 30)
@@ -150,17 +190,27 @@ struct hw {
 ///////////////// red config /////////////////
 #define RED_MIN_CSD16                   128     /* change with kernel choosing code tegother */
 #define RED_MAX_NUM_THREADS             64
-#if HD_A100X4_500G_CACHE_PROFILE
+#if HD_H200X2_256G_CACHE_PROFILE
+#define RED_GRAM_SLIMIT                 (64ULL << 30)
+#elif HD_A100X4_500G_CACHE_PROFILE
 #define RED_GRAM_SLIMIT                 (48ULL << 30)
 #else
 #define RED_GRAM_SLIMIT                 (22ULL << 30)
 #endif
 
+#if HD_H200X2_256G_CACHE_PROFILE
+#define BGJ1_RED_DEFAULT_NUM_THREADS    16
+#define BGJ2_RED_DEFAULT_NUM_THREADS    16
+#define BGJ3_RED_DEFAULT_NUM_THREADS    8
+#define BGJ3L_RED_DEFAULT_NUM_THREADS   4
+#define BGJ4_RED_DEFAULT_NUM_THREADS    2
+#else
 #define BGJ1_RED_DEFAULT_NUM_THREADS    32
 #define BGJ2_RED_DEFAULT_NUM_THREADS    48
 #define BGJ3_RED_DEFAULT_NUM_THREADS    16
 #define BGJ3L_RED_DEFAULT_NUM_THREADS   6
 #define BGJ4_RED_DEFAULT_NUM_THREADS    4
+#endif
 
 #define BGJ2_DEFAULT_ALPHA1             0.290               
 #define BGJ2_DEFAULT_BATCH1             4096
@@ -188,7 +238,11 @@ struct hw {
 
 ///////////////// buc config /////////////////
 #define BUC_MIN_CSD16                   128     /* change with kernel choosing code tegother */
+#if HD_H200X2_256G_CACHE_PROFILE
+#define BUC_DEFAULT_NUM_THREADS         8
+#else
 #define BUC_DEFAULT_NUM_THREADS         16
+#endif
 #define BUC_MAX_NUM_THREADS             32
 #define BUC_GRAM_SLIMIT                 (1ULL << 30)
 
@@ -242,7 +296,11 @@ struct hw {
 #define DHB_DEFAULT_NUM_THREADS         24
 #define DHR_DEFAULT_NUM_THREADS         32
 #define DHB_GRAM_SLIMIT                 (1ULL << 30)
+#if HD_H200X2_256G_CACHE_PROFILE
+#define DHR_GRAM_SLIMIT                 (48ULL << 30)
+#else
 #define DHR_GRAM_SLIMIT                 (22ULL << 30)
+#endif
 #define DH_BSIZE_RATIO                  (ESD <= 40 ? 30.0 : 50.0)
 #define DH_REPORT_DURATION              1800
 #define SPLIT_DHR                       1

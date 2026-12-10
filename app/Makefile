@@ -1,12 +1,13 @@
 CUBIN = $(filter-out hd_sieve_mpi,$(patsubst bin_%.cu,%, $(wildcard *.cu)))
 CXX = g++
 CFLAGS = -O3 -g -fopenmp -march=native -pthread -rdynamic -Wno-unused-result -Wno-format-truncation
-LIBS = -L../src -lllib -lntl -lgmp -lm
+LIBS = -L../src -lllib $(EXTRA_LDFLAGS) -lntl -lgmp -lm
 INC_DIR =
 
-SURP = -diag-suppress 549,550,815,1650 -Wno-deprecated-gpu-targets -gencode arch=compute_80,code=sm_80 -static-global-template-stub=false
+CUARCH ?= -gencode arch=compute_90,code=sm_90
+SURP = -diag-suppress 549,550,815,1650 -Wno-deprecated-gpu-targets $(CUARCH) -static-global-template-stub=false
 
-NVCC = nvcc
+NVCC ?= nvcc
 
 all: $(CUBIN)
 

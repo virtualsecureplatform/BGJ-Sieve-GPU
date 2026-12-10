@@ -57,7 +57,7 @@ static unsigned long long __sieve_rng_seed(Pool_hd_t *pool,
 
 int Pool_hd_t::_bgj_Sieve_hd(int bgj) {
     _pwc_hbm_prepare(CSD);
-#if HD_A100X4_500G_CACHE_PROFILE
+#if HD_STAGED_HOST_ARENA
     // Keep the same logical limits while committing pinned pages only as the
     // exponentially growing pool needs them.  Reserving all SWC slots before
     // starting workers prevents allocation stalls and disk fallback.
@@ -1005,6 +1005,34 @@ static long __buc_out_max_size(Bucketer_t *bucketer) {
     return ret;
 }
 
+// Exact 4x int8 two's-complement negation matching (int8_t)(-(int)v) for all
+// 256 byte values (including -128 -> -128) with zero cross-byte carry.
+static __device__ __forceinline__ uint32_t __neg_i8x4(uint32_t w) {
+    const uint32_t inv = ~w;
+    return ((inv & 0x7f7f7f7fu) + 0x01010101u) ^ (inv & 0x80808080u);
+}
+
+static __device__ __forceinline__ void __copy_vec_signed_warp(
+        int8_t *__restrict__ dst, const int8_t *__restrict__ src,
+        int csd, int sign, int lid) {
+    if (((csd | (int)(uintptr_t)dst | (int)(uintptr_t)src) & 3) == 0) {
+        const int c4 = csd >> 2;
+        const uint32_t *s4 = (const uint32_t *)src;
+        uint32_t *d4 = (uint32_t *)dst;
+        if (sign) {
+            for (int j = lid; j < c4; j += 32) d4[j] = __neg_i8x4(s4[j]);
+        } else {
+            for (int j = lid; j < c4; j += 32) d4[j] = s4[j];
+        }
+    } else {
+        if (sign) {
+            for (int j = lid; j < csd; j += 32) dst[j] = (int8_t)(-(int)src[j]);
+        } else {
+            for (int j = lid; j < csd; j += 32) dst[j] = src[j];
+        }
+    }
+}
+
 __global__ static void __materialize_exact_buckets(
         const bwc_gpu_write_desc_t *__restrict__ descs,
         const uint32_t *__restrict__ bucket_out, int out_max_size,
@@ -1016,49 +1044,49 @@ __global__ static void __materialize_exact_buckets(
     const bwc_gpu_write_desc_t desc = descs[bid];
     if (!desc.enabled || desc.write_size <= 0) return;
     const uint32_t *entries = bucket_out + batch0 + (size_t)out_max_size * bid;
+    const int wid = threadIdx.x >> 5;
+    const int lid = threadIdx.x & 31;
+    const int nwarps = blockDim.x >> 5;
 
-    for (int out_pos = threadIdx.x; out_pos < desc.write_size;
-         out_pos += blockDim.x) {
-        const uint32_t entry = entries[desc.entry_size - 1 - out_pos];
-        const int src_pos = entry >> 1;
-        stage_norm[desc.stage_begin + out_pos] = src_norm[src_pos];
-    }
-
-    const size_t coord_count = (size_t)desc.write_size * CSD;
-    for (size_t coord_pos = threadIdx.x; coord_pos < coord_count;
-         coord_pos += blockDim.x) {
-        const int out_pos = coord_pos / CSD;
-        const int coord = coord_pos - (size_t)out_pos * CSD;
+    for (int out_pos = wid; out_pos < desc.write_size; out_pos += nwarps) {
         const uint32_t entry = entries[desc.entry_size - 1 - out_pos];
         const int src_pos = entry >> 1;
         const int sign = entry & 1;
-        int8_t value = src_vec[(size_t)src_pos * CSD + coord];
-        if (sign) value = (int8_t)(-(int)value);
-        stage_vec[(size_t)(desc.stage_begin + out_pos) * CSD + coord] = value;
+        if (lid == 0) stage_norm[desc.stage_begin + out_pos] = src_norm[src_pos];
+        __copy_vec_signed_warp(
+            stage_vec + (size_t)(desc.stage_begin + out_pos) * CSD,
+            src_vec + (size_t)src_pos * CSD, CSD, sign, lid);
     }
 }
 
 // One exact gather directly into the reserved bucket slots. Remote slots
 // are used only when the source has CUDA peer access to every destination.
 __global__ static void __write_exact_buckets_direct(
-        const bwc_gpu_write_desc_t *descs, const uint32_t *bucket_out,
-        int out_max_size, int batch0, const int32_t *src_norm,
-        const int8_t *src_vec, int csd) {
+        const bwc_gpu_write_desc_t *__restrict__ descs,
+        const uint32_t *__restrict__ bucket_out,
+        int out_max_size, int batch0, const int32_t *__restrict__ src_norm,
+        const int8_t *__restrict__ src_vec, int csd) {
     const int bid = blockIdx.x;
+    if (bid >= batch0) return;
     const bwc_gpu_write_desc_t desc = descs[bid];
     if (!desc.enabled || desc.write_size <= 0) return;
     const uint32_t *entries = bucket_out + batch0 + (size_t)out_max_size * bid;
+    const int wid = threadIdx.x >> 5;
+    const int lid = threadIdx.x & 31;
+    const int nwarps = blockDim.x >> 5;
     int begin = 0;
     for (int span = 0; span < desc.num_spans; ++span) {
         const int count = desc.span_end[span] - begin;
-        for (int pos = threadIdx.x; pos < count; pos += blockDim.x) {
+        int32_t *__restrict__ d_norm_span = desc.d_norm[span];
+        int8_t *__restrict__ d_vec_span = desc.d_vec[span];
+        for (int pos = wid; pos < count; pos += nwarps) {
             const uint32_t entry = entries[desc.entry_size - 1 - begin - pos];
-            desc.d_norm[span][pos] = src_norm[entry >> 1];
-        }
-        for (size_t pos = threadIdx.x; pos < (size_t)count * csd; pos += blockDim.x) {
-            const uint32_t entry = entries[desc.entry_size - 1 - begin - pos / csd];
-            const int8_t value = src_vec[(size_t)(entry >> 1) * csd + pos % csd];
-            desc.d_vec[span][pos] = (entry & 1) ? (int8_t)(-(int)value) : value;
+            const int src_pos = entry >> 1;
+            const int sign = entry & 1;
+            if (lid == 0) d_norm_span[pos] = src_norm[src_pos];
+            __copy_vec_signed_warp(
+                d_vec_span + (size_t)pos * csd,
+                src_vec + (size_t)src_pos * csd, csd, sign, lid);
         }
         begin += count;
     }
@@ -1078,36 +1106,22 @@ __global__ static void __scatter_exact_buckets(
     const bwc_gpu_write_desc_t desc = descs[bid];
     if (!desc.enabled || desc.write_size <= 0 ||
         desc.device_ptr != target_device) return;
-
-    for (int out_pos = threadIdx.x; out_pos < desc.write_size;
-         out_pos += blockDim.x) {
-        int span_begin = 0;
-        for (int span = 0; span < desc.num_spans; span++) {
-            if (out_pos < desc.span_end[span]) {
-                desc.d_norm[span][out_pos - span_begin] =
-                    stage_norm[desc.stage_begin + out_pos];
-                break;
-            }
-            span_begin = desc.span_end[span];
+    const int wid = threadIdx.x >> 5;
+    const int lid = threadIdx.x & 31;
+    const int nwarps = blockDim.x >> 5;
+    int begin = 0;
+    for (int span = 0; span < desc.num_spans; ++span) {
+        const int count = desc.span_end[span] - begin;
+        int32_t *__restrict__ d_norm_span = desc.d_norm[span];
+        int8_t *__restrict__ d_vec_span = desc.d_vec[span];
+        for (int pos = wid; pos < count; pos += nwarps) {
+            const int st_pos = desc.stage_begin + begin + pos;
+            if (lid == 0) d_norm_span[pos] = stage_norm[st_pos];
+            __copy_vec_signed_warp(
+                d_vec_span + (size_t)pos * CSD,
+                stage_vec + (size_t)st_pos * CSD, CSD, 0, lid);
         }
-    }
-
-    const size_t coord_count = (size_t)desc.write_size * CSD;
-    for (size_t coord_pos = threadIdx.x; coord_pos < coord_count;
-         coord_pos += blockDim.x) {
-        const int out_pos = coord_pos / CSD;
-        const int coord = coord_pos - (size_t)out_pos * CSD;
-        int span_begin = 0;
-        for (int span = 0; span < desc.num_spans; span++) {
-            if (out_pos < desc.span_end[span]) {
-                desc.d_vec[span][(size_t)(out_pos - span_begin) * CSD +
-                                 coord] =
-                    stage_vec[(size_t)(desc.stage_begin + out_pos) * CSD +
-                              coord];
-                break;
-            }
-            span_begin = desc.span_end[span];
-        }
+        begin += count;
     }
 }
 
@@ -1137,7 +1151,7 @@ buc_buffer_holder_t::buc_buffer_holder_t(Bucketer_t *bucketer) {
         this->gpu_write_bounce_nbytes = (size_t)bounce_mb << 20;
 
         const char *p2p_env = getenv("HD_GPU_NATIVE_BWC_P2P");
-        const bool request_p2p = p2p_env && atol(p2p_env) != 0;
+        const bool request_p2p = p2p_env ? (atol(p2p_env) != 0) : (HD_H200X2_256G_CACHE_PROFILE != 0);
         int enabled_pairs = 0;
         if (request_p2p) {
             for (int src = 0; src < hw::gpu_num; src++) {
@@ -1583,7 +1597,13 @@ int buc_buffer_holder_t::run(int tid) {
     #if ENABLE_PROFILING
     CHECK_CUDA_ERR(cudaEventRecord(logger->d2h_start[tid], streams[tid]));
     #endif
-    CHECK_CUDA_ERR(cudaMemcpyAsync(h_out[tid], d_out[tid], curr_batch0 * (out_max_size + 1) * sizeof(uint32_t), cudaMemcpyDeviceToHost, streams[tid]));
+    const bool copy_counts_only =
+        gpu_native && !gpu_native_verify_enabled && !bucketer->_measure_stale;
+    const size_t d2h_nbytes = copy_counts_only
+        ? (size_t)curr_batch0 * sizeof(uint32_t)
+        : (size_t)curr_batch0 * (out_max_size + 1) * sizeof(uint32_t);
+    CHECK_CUDA_ERR(cudaMemcpyAsync(h_out[tid], d_out[tid], d2h_nbytes, cudaMemcpyDeviceToHost, streams[tid]));
+    h_out_entries_ready[tid] = !copy_counts_only;
     #if ENABLE_PROFILING
     CHECK_CUDA_ERR(cudaEventRecord(logger->d2h_stop[tid], streams[tid]));
     #endif
@@ -1604,7 +1624,7 @@ int buc_buffer_holder_t::run(int tid) {
         logger->ev_d2h_us += 1000.f * d2h_tt;
         logger->ev_h2d_us += 1000.f * h2d_tt;
         logger->ev_kernel_vmmas += ceil(task_vecs[tid] / 16.0) * curr_batch0 / 16.0;
-        logger->ev_d2h_nbytes += curr_batch0 * (out_max_size + 1) * sizeof(uint32_t);
+        logger->ev_d2h_nbytes += d2h_nbytes;
         logger->ev_h2d_nbytes += task_vecs[tid] * CSD * sizeof(int8_t) + task_vecs[tid] * sizeof(int32_t);
     }
     #endif
@@ -1623,6 +1643,20 @@ int buc_buffer_holder_t::out(int tid, int bid, int *num, int **entry) {
     *num = h_out[tid][bid];
     *entry = (int *)(h_out[tid] + curr_batch0 + out_max_size * bid);
     return 0;
+}
+
+void buc_buffer_holder_t::ensure_host_entries(int tid) {
+    if (tid < 0 || tid >= num_threads || h_out_entries_ready[tid]) return;
+    const size_t nbytes = (size_t)curr_batch0 * out_max_size * sizeof(uint32_t);
+    CHECK_CUDA_ERR(cudaSetDevice(hw::gpu_id_list[hw::gpu_ptr(tid, num_threads)]));
+    CHECK_CUDA_ERR(cudaMemcpyAsync(
+        h_out[tid] + curr_batch0, d_out[tid] + curr_batch0,
+        nbytes, cudaMemcpyDeviceToHost, streams[tid]));
+    CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
+    #if ENABLE_PROFILING
+    logger->ev_d2h_nbytes += nbytes;
+    #endif
+    h_out_entries_ready[tid] = true;
 }
 
 bool buc_buffer_holder_t::gpu_native_reserve(int tid, int bid, int bucket_id,
@@ -1676,7 +1710,8 @@ int buc_buffer_holder_t::gpu_native_begin(int tid) {
         cudaMemcpyHostToDevice, streams[tid]));
     static const bool direct_stores = [] {
         const char *value = getenv("HD_GPU_NATIVE_BWC_DIRECT_STORES");
-        return value && atoi(value);
+        if (value) return atoi(value) != 0;
+        return HD_H200X2_256G_CACHE_PROFILE != 0;
     }();
     bool can_write_direct = direct_stores;
     for (int peer = 0; peer < num_devices && can_write_direct; ++peer) {
@@ -2322,7 +2357,8 @@ int Bucketer_t::run() {
     _bwc->configure_gpu_native_buckets(true, gpu_native_bucket_capacity);
     const char *require_native = getenv("HD_REQUIRE_GPU_NATIVE_BWC");
     const char *native_min_env = getenv("HD_HBM_BWC_MIN_CSD");
-    const long native_min = native_min_env ? atol(native_min_env) : 120;
+    const long native_min = native_min_env ? atol(native_min_env)
+        : (HD_H200X2_256G_CACHE_PROFILE ? 80 : 120);
     if (!mpi_sieve_active() && require_native && atoi(require_native) &&
         _pool->CSD >= native_min && !_bwc->gpu_native_enabled()) {
         fprintf(stderr, "[GPU-BWC-REQUIRED] csd=%ld: GPU-native buckets unavailable; "
@@ -2778,6 +2814,7 @@ int Bucketer_t::_batch(int tid, int replace_th, int batch0, bool final_cleanup,
             // that could not reserve their complete worst-case HBM capacity.
             _buc_buf->gpu_native_begin(tid);
 
+            if (num_host_buckets > 0) _buc_buf->ensure_host_entries(tid);
             for (int _i = 0; _i < num_host_buckets; _i++) {
                 int i = host_bucket_order[_i];
                 int to_add, *entry;
@@ -5108,7 +5145,8 @@ int Reducer_t::auto_bgj_params_set(int bgj) {
     // directly from GPU-local HBM. Require at least one reducer worker per GPU
     // so every device-owned ready bucket is guaranteed to make progress.
     const char *hbm_min_env = getenv("HD_HBM_BWC_MIN_CSD");
-    const int hbm_min_csd = hbm_min_env ? atoi(hbm_min_env) : 120;
+    const int hbm_min_csd = hbm_min_env ? atoi(hbm_min_env)
+        : (HD_H200X2_256G_CACHE_PROFILE ? 80 : 120);
     _bwc->configure_hbm_cache(_pool->CSD >= hbm_min_csd &&
                               _num_threads >= hw::gpu_num &&
                               (_strategy == strategy_bgj1 ||

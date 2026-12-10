@@ -15,7 +15,11 @@
 static long configured_pool_threads() {
     static long threads = 0;
     if (threads) return threads;
+#if HD_H200X2_256G_CACHE_PROFILE
+    threads = 16;
+#else
     threads = 8;
+#endif
     const char *env = getenv("HD_POOL_THREADS");
     if (env) {
         char *end = NULL;

@@ -8,7 +8,7 @@ class MemorySafetyGuards(unittest.TestCase):
         source = (ROOT/'src/kernel_buc.cu').read_text()
         loader = source.split('void _center_load(')[1].split('void _buffer_init(')[0]
         self.assertIn('if (active)',loader)
-        self.assertIn('wmma::fill_fragment',loader)
+        self.assertTrue('wmma::fill_fragment' in loader or 'center_frag[b][l] = {}' in loader)
     def test_no_unsafe_clock_write_branches(self):
         for name in ('kernel_buc.cu','kernel_red.cu','kernel_mred.cu'):
             source = (ROOT/'src'/name).read_text()
