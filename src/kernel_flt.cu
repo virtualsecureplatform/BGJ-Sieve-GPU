@@ -508,6 +508,7 @@ __global__ void filter_kernel(int8_t *__restrict__ data, int n, local_data_t *__
 
         if (ind + stride < n) _next_coeff(warp_coeff, warp_vec, b_dual_tri, dhalf,  
                                                         dshift, u_acc, uid_coeff, CSD16, lid);
+        else __syncthreads();
 
         _filter_write_back<CSD16>(data, ind, (int *)vp_line, ubuf, nbuf, sbuf, sn, wid, lid, tid);
 

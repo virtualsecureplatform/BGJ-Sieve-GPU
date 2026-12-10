@@ -1495,8 +1495,6 @@ int Pool_hd_t::stream_task_template(int num_devices, cudaDeviceProp device_props
     for (int i = 0; i < 65536; i++) score_stat[i] = 0U;
     pthread_spinlock_t score_stat_lock;
     pthread_spin_init(&score_stat_lock, PTHREAD_PROCESS_SHARED);
-    ut_checker_t ut_checker(ut_checker_t::type_others, this, uid_table, pwc_manager);
-    ut_checker.set_score_stat(score_stat, score_stat_lock);
 
     int old_CSD = CSD;
     {
@@ -1512,6 +1510,11 @@ int Pool_hd_t::stream_task_template(int num_devices, cudaDeviceProp device_props
         }
         CHECK_CUDA_ERR(cudaFree(h_local_data));
     }
+    // Construct ut_checker AFTER prep_device_local_data so ut_checker.CSD
+    // matches the post-transform CSD (e.g. extend_left increments CSD,
+    // shrink_left decrements CSD) when _normalize_chunk compacts vectors.
+    ut_checker_t ut_checker(ut_checker_t::type_others, this, uid_table, pwc_manager);
+    ut_checker.set_score_stat(score_stat, score_stat_lock);
     constexpr int taskChunks = traits::taskChunks;
     constexpr int taskVecs = traits::taskVecs;
     
