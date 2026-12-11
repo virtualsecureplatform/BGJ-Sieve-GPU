@@ -44,6 +44,7 @@ static __device__ __forceinline__ void _sbuc_2_gbuc(int *out, int *num_out, int 
     __syncwarp();
     
     int b_size = sbuc_num[wid];
+    if (b_size <= 0) return;
     if (b_size > sbuc_size / 2) b_size = sbuc_size / 2;
     int pos;
     if (lid == 0) {
@@ -51,6 +52,7 @@ static __device__ __forceinline__ void _sbuc_2_gbuc(int *out, int *num_out, int 
         sbuc_num[wid] = 0;
     }
     pos = __shfl_sync(0xffffffff, pos, 0);
+    if (pos < 0 || pos >= out_max_size) return;
     b_size = min(b_size, out_max_size - pos);
 
     int *wsbuc = sbuc + wid * sbuc_size;
@@ -87,6 +89,7 @@ __global__ void dh_red_kernel(int *__restrict__ out, int *num_out, int out_max_s
     
     /// clear buckets
     if (tid < 8) sbuc_num[tid] = 0;
+    __syncthreads();
 
     /// main loop
     while (task + unit < n) {
@@ -150,14 +153,14 @@ __global__ void dh_red_kernel(int *__restrict__ out, int *num_out, int out_max_s
         int ind = task + unit;
         int curr_vec_bias = 0;
 
-        _pfch_64vec(sh_vec, in + ind * dh_nints, tid);
+        _pfch_64vec(sh_vec, in + (uint64_t)ind * dh_nints, tid);
 
         utils_t::_wait_async_group();
         __syncthreads();
 
         while (ind < n) {
             if (ind + batchVecs < n) {
-                _pfch_64vec(sh_vec + (curr_vec_bias ^ pfch_vec_xor), in + (ind + batchVecs) * dh_nints, tid);
+                _pfch_64vec(sh_vec + (curr_vec_bias ^ pfch_vec_xor), in + (uint64_t)(ind + batchVecs) * dh_nints, tid);
             }
 
             for (int j = 0; j < V_batch; j++) {

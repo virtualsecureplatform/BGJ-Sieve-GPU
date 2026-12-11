@@ -26,5 +26,15 @@ class MemorySafetyGuards(unittest.TestCase):
         self.assertIn('saved.identity == s.identity',normal)
         self.assertIn('unreviewed checkpoint source revision',source)
         self.assertIn('source checkpoint is in use',source)
+    def test_dual_hash_safety_guards(self):
+        dhr = (ROOT/'src/kernel_dhr.cu').read_text()
+        self.assertIn('if (tid < 8) sbuc_num[tid] = 0;\n    __syncthreads();', dhr)
+        self.assertIn('if (b_size <= 0) return;', dhr)
+        self.assertIn('if (pos < 0 || pos >= out_max_size) return;', dhr)
+        v2h = (ROOT/'src/kernel_v2h.cu').read_text()
+        self.assertIn('if (wid >= 4) return;', v2h)
+        pop = (ROOT/'src/kernel_pop.cu').read_text()
+        self.assertIn('if (tid < ESD8) min_norm[tid] = min_norm_glob[tid];', pop)
+        self.assertIn('int has_one = force_one ? 0 : 1;', pop)
 
 if __name__ == '__main__': unittest.main()

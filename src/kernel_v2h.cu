@@ -40,7 +40,7 @@ __device__ __forceinline__ void _pfch_32dual(float *dst, float *src, int ESD8, i
 }
 
 __device__ __forceinline__ void _shuf_hash(uint32_t *dst, uint32_t *src, int wid, int lid) {
-    if (wid > 4) return;
+    if (wid >= 4) return;
     uint32_t r0, r1, r2, r3;
     #pragma unroll
     for (int l = 0; l < hdh_nbits / 32; l++) {

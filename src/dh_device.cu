@@ -757,6 +757,7 @@ int dhb_buffer_t::device_init(int tid) {
             set_dh_head(dh_head_val, streams[tid]);
             set_dh_inorm(dh_inorm_val, streams[tid]);
         }
+        CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
         _used_gram += max_batch * ESD8 * 4L + sizeof(dh_data_t) + sizeof(local_data_t);
     }
 
@@ -1062,6 +1063,7 @@ int dhr_buffer_t::device_init(int tid) {
     if (tid == 0 || hw::gpu_ptr(tid - 1, num_threads) != device_ptr) {
         CHECK_CUDA_ERR(cudaMalloc(&d_data[device_ptr], sizeof(dh_data_t)));
         CHECK_CUDA_ERR(cudaMemcpyAsync(d_data[device_ptr], h_data, sizeof(dh_data_t), cudaMemcpyHostToDevice, streams[tid]));
+        CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
         _used_gram += sizeof(dh_data_t);
     }
 
@@ -1196,11 +1198,13 @@ int dhr_buffer_t::run(int tid) {
         CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
         
         /// check overflow
-        int h_num_out;
+        int h_num_out = 0;
         CHECK_CUDA_ERR(cudaMemcpyAsync(&h_num_out, d_num_out[tid], sizeof(int), cudaMemcpyDeviceToHost, streams[tid]));
+        CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
         if (h_num_out > out_max_size) {
             lg_warn("thread %d, bias %ld, #out %d overflow(%d)", tid, bias, h_num_out, out_max_size);
         }
+        if (h_num_out < 0) h_num_out = 0;
         h_num_out = h_num_out < out_max_size ? h_num_out : out_max_size;
 
         /// call mlf kernel

@@ -235,7 +235,7 @@ __global__ void min_lift_kernel(int8_t *__restrict__ data, int n, local_data_t *
     for (int i = n; i < ((n + 127) & ~127); i++) {
         if (tid < 11) ((int4 *)&data[i * vec_nbytes])[tid] = {0, 0, 0, 0};
     }
-    if (tid < 48) min_norm[tid] = min_norm_glob[tid];
+    if (tid < ESD8) min_norm[tid] = min_norm_glob[tid];
     if (n < 128) __syncthreads();
 
     /// prepare data ///
@@ -415,7 +415,7 @@ __global__ void min_lift_kernel(int8_t *__restrict__ data, int n, local_data_t *
                     utils_t::_spin_lock_device(&min_lock[i]);
                     if (norm[i] < ((volatile float *)min_norm_glob)[i]) {
                         for (int j = 0; j < 11; j++) v_tmp[j] = ((int4 *)(glob_vec + (tid / 2) * 176))[j];
-                        int has_one = force_one ? 1 : 0;
+                        int has_one = force_one ? 0 : 1;
                         if (has_one == 0) {
                             for (int rem = CSD16 - 16; rem >= 0; rem -= 16) {
                                 int8_t *b_dual = b_dual_tri + (CSD16 - rem) * (CSD16 - rem - 16) / 2;
