@@ -1,0 +1,89 @@
+stage	detail	wall_seconds	sieve_seconds	cpu_seconds	notes
+fplll_lll	input.raw -> lll.basis	12.41	0.00	12.41	fplll 5.5.0 -a lll (single-threaded CPU); ||b0||=24393.51 (7.6894 GH)
+fplll_bkz60	lll.basis -> bkz60.basis	128.36	0.00	128.36	fplll 5.5.0 -a bkz -b 60 -bkzmaxloops 8; ||b0||=6334.12 (1.9967 GH)
+gpu_bkz124	bkz60.basis -> bkz124.basis	1683.81	0.00	0.00	1-tour GPU BKZ --BSD 100 --D4F 24 --JUMP 4 --BDH 0 (commit 5c461cd); ||b0||=4862.79 (1.5329 GH)
+gpu_sieve_60_136	CSD 60..136 (--TSD 136 --MLD 120)	5971.27	5367.80	109392.52	2x H200 NVL, 0 spill (commit 5c461cd); CSD 136=3335.60 (1.0515 GH, 1.002B vecs)
+gpu_sieve_136_138	CSD 136->138 (--CSD 136 --TSD 138 --MLD 120)	4986.00	4643.83	82737.86	2x H200 NVL, 0 spill (commit 5c461cd); CSD 137=3316.91 (1.0456 GH, 1.157B vecs), CSD 138=3316.91 (1.336B vecs, 13808 HBM-PWC chunks)
+total_active	end-to-end active runtime	12781.85	10011.63	0.00	3h 33m 02s total wall (~2h 45m to HoF-beating 3317 at CSD 137)
+
+csd	algo	sieve_seconds	cpu_seconds	source_log
+60	bgj1_Sieve_hd	0.27	4.98	run.log
+61	bgj1_Sieve_hd	0.06	0.56	run.log
+62	bgj1_Sieve_hd	0.07	0.65	run.log
+63	bgj1_Sieve_hd	0.06	0.60	run.log
+64	bgj1_Sieve_hd	0.05	0.54	run.log
+65	bgj1_Sieve_hd	0.06	0.62	run.log
+66	bgj1_Sieve_hd	0.06	0.70	run.log
+67	bgj1_Sieve_hd	0.06	0.76	run.log
+68	bgj1_Sieve_hd	0.07	0.71	run.log
+69	bgj1_Sieve_hd	0.07	0.77	run.log
+70	bgj1_Sieve_hd	0.06	0.63	run.log
+71	bgj1_Sieve_hd	0.07	0.91	run.log
+72	bgj1_Sieve_hd	0.07	0.89	run.log
+73	bgj1_Sieve_hd	0.07	0.97	run.log
+74	bgj1_Sieve_hd	0.08	1.08	run.log
+75	bgj1_Sieve_hd	0.07	0.90	run.log
+76	bgj1_Sieve_hd	0.08	1.10	run.log
+77	bgj1_Sieve_hd	0.09	1.21	run.log
+78	bgj1_Sieve_hd	0.10	1.44	run.log
+79	bgj1_Sieve_hd	0.10	1.55	run.log
+80	bgj1_Sieve_hd	0.18	1.42	run.log
+81	bgj1_Sieve_hd	0.14	1.66	run.log
+82	bgj1_Sieve_hd	0.17	1.80	run.log
+83	bgj1_Sieve_hd	0.15	1.85	run.log
+84	bgj1_Sieve_hd	0.16	2.05	run.log
+85	bgj1_Sieve_hd	0.16	2.10	run.log
+86	bgj1_Sieve_hd	0.19	2.50	run.log
+87	bgj1_Sieve_hd	0.19	2.58	run.log
+88	bgj1_Sieve_hd	0.20	2.85	run.log
+89	bgj1_Sieve_hd	0.20	2.93	run.log
+90	bgj1_Sieve_hd	0.22	3.53	run.log
+91	bgj1_Sieve_hd	0.26	4.22	run.log
+92	bgj1_Sieve_hd	0.27	4.98	run.log
+93	bgj1_Sieve_hd	0.27	4.86	run.log
+94	bgj1_Sieve_hd	0.31	6.27	run.log
+95	bgj1_Sieve_hd	0.35	7.42	run.log
+96	bgj1_Sieve_hd	0.36	7.88	run.log
+97	bgj1_Sieve_hd	0.42	10.06	run.log
+98	bgj1_Sieve_hd	0.45	10.68	run.log
+99	bgj1_Sieve_hd	0.54	13.22	run.log
+100	bgj1_Sieve_hd	0.56	13.96	run.log
+101	bgj1_Sieve_hd	0.64	17.12	run.log
+102	bgj1_Sieve_hd	0.70	17.93	run.log
+103	bgj1_Sieve_hd	0.81	22.99	run.log
+104	bgj1_Sieve_hd	0.86	23.09	run.log
+105	bgj1_Sieve_hd	1.01	27.89	run.log
+106	bgj1_Sieve_hd	1.25	35.85	run.log
+107	bgj1_Sieve_hd	1.37	40.52	run.log
+108	bgj1_Sieve_hd	1.68	49.94	run.log
+109	bgj1_Sieve_hd	1.95	58.62	run.log
+110	bgj1_Sieve_hd	2.29	70.16	run.log
+111	bgj1_Sieve_hd	2.83	87.28	run.log
+112	bgj2_Sieve_hd	5.14	138.56	run.log
+113	bgj2_Sieve_hd	5.35	142.08	run.log
+114	bgj2_Sieve_hd	6.14	166.50	run.log
+115	bgj2_Sieve_hd	7.38	203.87	run.log
+116	bgj2_Sieve_hd	8.39	230.16	run.log
+117	bgj2_Sieve_hd	10.59	303.61	run.log
+118	bgj2_Sieve_hd	13.67	386.84	run.log
+119	bgj2_Sieve_hd	15.73	462.65	run.log
+120	bgj2_Sieve_hd	19.37	573.87	run.log
+121	bgj2_Sieve_hd	21.01	615.60	run.log
+122	bgj2_Sieve_hd	25.85	748.82	run.log
+123	bgj2_Sieve_hd	31.62	913.17	run.log
+124	bgj2_Sieve_hd	43.53	1185.34	run.log
+125	bgj2_Sieve_hd	50.39	1360.29	run.log
+126	bgj2_Sieve_hd	68.62	1856.33	run.log
+127	bgj2_Sieve_hd	92.08	2209.57	run.log
+128	bgj2_Sieve_hd	124.19	2959.87	run.log
+129	bgj2_Sieve_hd	179.14	4304.08	run.log
+130	bgj2_Sieve_hd	223.23	5289.91	run.log
+131	bgj2_Sieve_hd	309.96	6760.10	run.log
+132	bgj2_Sieve_hd	394.75	8516.85	run.log
+133	bgj2_Sieve_hd	600.05	11411.83	run.log
+134	bgj2_Sieve_hd	784.18	14900.07	run.log
+135	bgj2_Sieve_hd	991.66	18630.93	run.log
+136	bgj2_Sieve_hd	1313.03	24539.85	run.log
+136	bgj2_Sieve_hd	6.92	71.12	run_136_138.log
+137	bgj2_Sieve_hd	1924.56	33043.48	run_136_138.log
+138	bgj2_Sieve_hd	2712.35	49623.25	run_136_138.log

@@ -1,0 +1,4 @@
+segment	samples_2s	gpu0_peak_W	gpu0_avg_W	gpu1_peak_W	gpu1_avg_W	combined_peak_W	combined_avg_W	max_temp_C	max_sm_MHz
+gpu_sieve_60_136	2892	478.9	303.5	484.4	305.1	958.4	608.6	65.2	1785
+gpu_sieve_136_138	2416	483.2	265.4	483.1	264.4	963.6	529.8	62.8	1785
+overall_sieve_60_138	5308	483.2	286.2	484.4	286.6	963.6	572.7	65.2	1785
