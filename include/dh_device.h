@@ -76,6 +76,10 @@ struct dh_traits_t {
         return ret;
     }
     static inline int dh_threshold(int CSD, int ESD) {
+        if (const char *env = getenv("HD_DH_TH")) {
+            int v = atoi(env);
+            if (v > 0 && v < dh_nbits) return v;
+        }
         return 199;
     }
     static inline int dhr_out_max_size(int CSD) {

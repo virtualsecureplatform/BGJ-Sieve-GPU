@@ -1012,7 +1012,9 @@ int task_config_t::_run_dual_hash() {
         return result == -2 ? -1 : 0;
     }
 
-    pool.dh_final(target_position, 1.2);
+    const char *max_time_env = getenv("HD_DH_MAXTIME");
+    double max_time = max_time_env ? atof(max_time_env) : 0.0;
+    pool.dh_final(target_position, 1.2, max_time);
 
     return 0;
 }

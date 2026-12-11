@@ -45,6 +45,22 @@ int Pool_hd_t::dh_insert(long target_index, double eta, double max_time, long *p
 
     // dh_insert reconstructs insertion coefficients from bucket u/score
     // metadata, so its buckets cannot use the ordinary vec+norm-only format.
+    #if HD_STAGED_HOST_ARENA
+    {
+        const long host_pool = std::min(pwc_manager->num_chunks(),
+                                        pwc_manager->max_cached_chunks());
+        const long required = host_pool + BWC_DEFAULT_MAX_CACHED_CHUNKS + 256;
+        const long capacity = _ensure_regular_chunk_capacity(required);
+        if (capacity < required) {
+            lg_err("dh_insert staged arena too small: capacity %ld, required %ld",
+                   capacity, required);
+            this->set_boost_depth(old_ESD);
+            if (pos) pos[0] = -1;
+            lg_exit();
+            return -1;
+        }
+    }
+    #endif
     bwc_manager_t *bwc_manager = new bwc_manager_t(this, false);
     dh_bucketer_t    *bucketer = new dh_bucketer_t(this, bwc_manager);
     dh_reducer_t      *reducer = new dh_reducer_t(this, bwc_manager, eta, 1);
@@ -178,6 +194,21 @@ int Pool_hd_t::dh_final(long target_index, double eta, double max_time, double t
     this->set_boost_depth(new_ESD);
 
     // dh_final consumes the same dual-hash bucket metadata as dh_insert.
+    #if HD_STAGED_HOST_ARENA
+    {
+        const long host_pool = std::min(pwc_manager->num_chunks(),
+                                        pwc_manager->max_cached_chunks());
+        const long required = host_pool + BWC_DEFAULT_MAX_CACHED_CHUNKS + 256;
+        const long capacity = _ensure_regular_chunk_capacity(required);
+        if (capacity < required) {
+            lg_err("dh_final staged arena too small: capacity %ld, required %ld",
+                   capacity, required);
+            this->set_boost_depth(old_ESD);
+            lg_exit();
+            return -1;
+        }
+    }
+    #endif
     bwc_manager_t *bwc_manager = new bwc_manager_t(this, false);
     dh_bucketer_t    *bucketer = new dh_bucketer_t(this, bwc_manager);
     dh_reducer_t      *reducer = new dh_reducer_t(this, bwc_manager, eta, 0);
