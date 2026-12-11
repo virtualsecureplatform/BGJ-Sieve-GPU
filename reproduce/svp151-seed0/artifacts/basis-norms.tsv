@@ -1,0 +1,7 @@
+artifact	kind	norm2	norm	rounded	gh_ratio	exact_in_lattice
+input.raw	first_row	(3019-bit int)	~10^454.32	-	-	True
+lll.basis	first_row	547067272	23389.469254	23389	7.553628	True
+bkz60.basis	first_row	32334490	5686.342410	5686	1.836404	True
+bkz114.basis	first_row	20235550	4498.394158	4498	1.452756	True
+solution-3137.txt	short_vector	9840914	3137.023111	3137	1.013101	True
+solution-3128.txt	short_vector	9784987	3128.096386	3128	1.010219	True
