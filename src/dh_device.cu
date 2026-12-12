@@ -34,8 +34,8 @@ int Pool_hd_t::dh_insert(long target_index, double eta, double max_time, long *p
     }
 
     pwc_manager->wait_work();
-    if (pwc_manager->max_cached_chunks() > pwc_manager_t::pwc_default_max_cached_chunks) {
-        pwc_manager->set_max_cached_chunks(pwc_manager_t::pwc_default_max_cached_chunks);
+    if (pwc_manager->max_cached_chunks() > pwc_manager->base_max_cached_chunks()) {
+        pwc_manager->set_max_cached_chunks(pwc_manager->base_max_cached_chunks());
     }
 
     const int old_ESD = ESD;
@@ -160,7 +160,7 @@ int Pool_hd_t::dh_insert(long target_index, double eta, double max_time, long *p
 
     pwc_manager->wait_work();
     if (CSD > 120) {
-        long target_cached_chunks = PWC_DEFAULT_MAX_CACHED_CHUNKS + 
+        long target_cached_chunks = pwc_manager->base_max_cached_chunks() +
                                     BWC_DEFAULT_MAX_CACHED_CHUNKS +
                                     SWC_DEFAULT_MAX_CACHED_CHUNKS;
         if (pwc_manager->max_cached_chunks() != target_cached_chunks) {
@@ -184,8 +184,8 @@ int Pool_hd_t::dh_final(long target_index, double eta, double max_time, double t
     }
 
     pwc_manager->wait_work();
-    if (pwc_manager->max_cached_chunks() > pwc_manager_t::pwc_default_max_cached_chunks) {
-        pwc_manager->set_max_cached_chunks(pwc_manager_t::pwc_default_max_cached_chunks);
+    if (pwc_manager->max_cached_chunks() > pwc_manager->base_max_cached_chunks()) {
+        pwc_manager->set_max_cached_chunks(pwc_manager->base_max_cached_chunks());
     }
 
     const int old_ESD = ESD;

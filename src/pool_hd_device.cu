@@ -1800,15 +1800,14 @@ int Pool_hd_t::stream_stat_template(int num_devices, cudaDeviceProp device_props
 // the borrow buys nothing and that drain dominates per-dim SSD writes. The
 // borrow is skipped by default (profiles here size PWC to hold the pool);
 // HD_PWC_NO_GROW=0 restores it for runs whose pool exceeds the base cap.
-static long __pwc_between_sieve_target() {
+static long __pwc_between_sieve_target(long base_chunks) {
     static long no_grow = -1;
     if (no_grow < 0) {
         const char *e = getenv("HD_PWC_NO_GROW");
         no_grow = e ? (atoi(e) ? 1 : 0) : 1;
     }
-    if (no_grow) return PWC_DEFAULT_MAX_CACHED_CHUNKS;
-    return PWC_DEFAULT_MAX_CACHED_CHUNKS +
-           SWC_DEFAULT_MAX_CACHED_CHUNKS;
+    if (no_grow) return base_chunks;
+    return base_chunks + SWC_DEFAULT_MAX_CACHED_CHUNKS;
 }
 
 int Pool_hd_t::extend_left() {
@@ -1833,7 +1832,7 @@ int Pool_hd_t::extend_left() {
     }
     _pwc_hbm_reset();
     if (CSD > 120) {
-        long target_cached_chunks = __pwc_between_sieve_target();
+        long target_cached_chunks = __pwc_between_sieve_target(pwc_manager->base_max_cached_chunks());
         if (pwc_manager->max_cached_chunks() != target_cached_chunks) {
             pwc_manager->set_max_cached_chunks(target_cached_chunks);
         }
@@ -1868,7 +1867,7 @@ int Pool_hd_t::shrink_left() {
     }
     _pwc_hbm_reset();
     if (CSD > 120) {
-        long target_cached_chunks = __pwc_between_sieve_target();
+        long target_cached_chunks = __pwc_between_sieve_target(pwc_manager->base_max_cached_chunks());
         if (pwc_manager->max_cached_chunks() != target_cached_chunks) {
             pwc_manager->set_max_cached_chunks(target_cached_chunks);
         }
@@ -2028,7 +2027,7 @@ int Pool_hd_t::insert(long index, double eta, long *pos, long auto_lll) {
     }
     _pwc_hbm_reset();
     if (CSD > 120) {
-        long target_cached_chunks = __pwc_between_sieve_target();
+        long target_cached_chunks = __pwc_between_sieve_target(pwc_manager->base_max_cached_chunks());
         if (pwc_manager->max_cached_chunks() != target_cached_chunks) {
             pwc_manager->set_max_cached_chunks(target_cached_chunks);
         }
@@ -2729,7 +2728,7 @@ int Pool_hd_t::load(long log_level) {
 
     pwc_manager->wait_work();
     if (CSD > 120) {
-        long target_cached_chunks = __pwc_between_sieve_target();
+        long target_cached_chunks = __pwc_between_sieve_target(pwc_manager->base_max_cached_chunks());
         if (pwc_manager->max_cached_chunks() != target_cached_chunks) {
             pwc_manager->set_max_cached_chunks(target_cached_chunks);
         }

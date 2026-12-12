@@ -88,9 +88,9 @@ int Pool_hd_t::_bgj_Sieve_hd(int bgj) {
                    (long)SWC_DEFAULT_MAX_CACHED_CHUNKS);
     }
 #endif
-    if (pwc_manager->max_cached_chunks() > pwc_manager_t::pwc_default_max_cached_chunks) {
+    if (pwc_manager->max_cached_chunks() > pwc_manager->base_max_cached_chunks()) {
         pwc_manager->wait_work();
-        pwc_manager->set_max_cached_chunks(pwc_manager_t::pwc_default_max_cached_chunks);
+        pwc_manager->set_max_cached_chunks(pwc_manager->base_max_cached_chunks());
     }
     if (mpi_sieve_active() && bounded_shared_arena()) {
         const char *ratio_env=getenv("HD_SIZE_RATIO");

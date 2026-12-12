@@ -672,6 +672,7 @@ struct pwc_manager_tmpl {
     inline long num_chunks() const;     // return _num_chunks
     inline long num_empty() const;      // return __num_deleted_ids
     inline long max_cached_chunks() const;      // return _max_cached_chunks
+    inline long base_max_cached_chunks() const { return _base_max_cached_chunks; }
     inline long chunk_size(long chunk_id) const;
     inline chunk_status_t chunk_status(long chunk_id) const;
     #if MULTI_SSD
@@ -825,6 +826,7 @@ struct pwc_manager_tmpl {
     int release_del(long chunk_id);
 
     // cache
+    long _base_max_cached_chunks;
     long _max_cached_chunks;
     long _cached_chunks_capacity;
     chunk_t *_cached_chunks;
@@ -1749,6 +1751,7 @@ template <class logger_t> pwc_manager_tmpl<logger_t>::pwc_manager_tmpl(long load
 
     _compact_vec_norm = compact_vec_norm;
     _num_chunks = 0;
+    _base_max_cached_chunks = max_cached_chunks;
     _max_cached_chunks = 0;
     _cached_chunks_capacity = 0;
     _cached_chunks = NULL;
@@ -1890,6 +1893,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::set_pool(Pool_hd_t *po
             return -1;
         }
         if (set_max_cached_chunks(chunks)) return -1;
+        _base_max_cached_chunks = chunks;
         printf("[cache] runtime PWC cap %.3f GiB (%ld chunks)\n",
                chunks * chunk_nbytes / 1073741824.0, chunks);
     }
