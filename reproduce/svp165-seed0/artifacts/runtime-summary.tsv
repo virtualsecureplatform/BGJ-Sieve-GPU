@@ -1,0 +1,97 @@
+stage	detail	wall_seconds	sieve_seconds	cpu_seconds	notes
+fplll_lll	input.raw -> lll.basis	15.85	0.00	15.85	fplll 5.5.0 -a lll (single-threaded CPU); ||b0||=33250.07 (10.2837 GH)
+fplll_bkz60	lll.basis -> bkz60.basis	135.15	0.00	135.15	fplll 5.5.0 -a bkz -b 60 -bkzmaxloops 8; ||b0||=6609.08 (2.0441 GH)
+gpu_bkz124	bkz60.basis -> bkz124.basis	1289.17	0.00	0.00	1-tour GPU BKZ --BSD 100 --D4F 24 --JUMP 6 --BDH 0 (commit 6dfda1e); ||b0||=4792.52 (1.4822 GH)
+gpu_bkz134	bkz124.basis -> bkz134.basis	1797.45	0.00	0.00	1-tour GPU BKZ --BSD 108 --D4F 26 --JUMP 6 --BDH 0 (4 pumps 684.46s + resumed 7 pumps from --STI 24 1112.99s); ||b0||=4418.37 (1.3665 GH)
+gpu_bkz142	bkz134.basis -> bkz142.basis	2638.10	0.00	0.00	1-tour GPU BKZ --BSD 116 --D4F 26 --JUMP 7 --BDH 0 (commit 6dfda1e); ||b0||=4077.20 (1.2610 GH)
+gpu_sieve_60_138	CSD 60..138 (--TSD 138 --MLD 120)	9341.79	8550.92	162522.48	2x H200 NVL, 0 spill (commit 6dfda1e); best 3420.84 (1.0580 GH, 1.336B vecs)
+gpu_sieve_138_139	CSD 138->139 (--CSD 138 --TSD 139 --MLD 120)	4869.80	4559.56	85355.87	2x H200 NVL, 0 pool spill via HBM3e PWC (commit 77edb99); 1.543B vecs, best 3420.84
+gpu_sieve_139_140	CSD 139->140 (--CSD 139 --TSD 140 --MLD 120)	6579.46	6220.87	114953.27	2x H200 NVL, 0 pool spill via HBM3e PWC (commit 77edb99); 1.782B vecs, best 3420.84
+gpu_dh140_p1	--task dh --POS 0 (HD_DH_MAXTIME=1800)	2048.69	0.00	68009.20	7 batches (1792 buckets, 816.5T pairs, 37.95B lifts); best 3377.47 (1.0446 GH)
+gpu_dh140_p2	--task dh --POS 0 (HD_DH_MAXTIME=10800)	11103.39	0.00	413682.81	42 batches (10752 buckets, 4899.3T pairs, 222.51B lifts); best 3348.67 (1.0357 GH) found at 1h 48m into pass 2
+total_active	end-to-end active runtime (all stages)	39818.85	19331.34	0.00	11h 03m 39s total wall (9h 46m 30s to 3348.67 hit)
+
+csd	algo	sieve_seconds	cpu_seconds	source_log
+60	bgj1_Sieve_hd	0.27	5.21	run_60_138.log
+61	bgj1_Sieve_hd	0.05	0.33	run_60_138.log
+62	bgj1_Sieve_hd	0.07	0.67	run_60_138.log
+63	bgj1_Sieve_hd	0.05	0.42	run_60_138.log
+64	bgj1_Sieve_hd	0.06	0.71	run_60_138.log
+65	bgj1_Sieve_hd	0.06	0.62	run_60_138.log
+66	bgj1_Sieve_hd	0.07	0.68	run_60_138.log
+67	bgj1_Sieve_hd	0.08	0.79	run_60_138.log
+68	bgj1_Sieve_hd	0.07	0.75	run_60_138.log
+69	bgj1_Sieve_hd	0.06	0.60	run_60_138.log
+70	bgj1_Sieve_hd	0.07	0.66	run_60_138.log
+71	bgj1_Sieve_hd	0.06	0.67	run_60_138.log
+72	bgj1_Sieve_hd	0.08	1.10	run_60_138.log
+73	bgj1_Sieve_hd	0.06	0.69	run_60_138.log
+74	bgj1_Sieve_hd	0.09	1.18	run_60_138.log
+75	bgj1_Sieve_hd	0.07	0.94	run_60_138.log
+76	bgj1_Sieve_hd	0.07	0.94	run_60_138.log
+77	bgj1_Sieve_hd	0.08	1.17	run_60_138.log
+78	bgj1_Sieve_hd	0.09	1.39	run_60_138.log
+79	bgj1_Sieve_hd	0.12	1.67	run_60_138.log
+80	bgj1_Sieve_hd	0.18	1.31	run_60_138.log
+81	bgj1_Sieve_hd	0.15	1.74	run_60_138.log
+82	bgj1_Sieve_hd	0.14	1.52	run_60_138.log
+83	bgj1_Sieve_hd	0.17	1.90	run_60_138.log
+84	bgj1_Sieve_hd	0.15	1.83	run_60_138.log
+85	bgj1_Sieve_hd	0.19	2.50	run_60_138.log
+86	bgj1_Sieve_hd	0.19	2.65	run_60_138.log
+87	bgj1_Sieve_hd	0.19	2.50	run_60_138.log
+88	bgj1_Sieve_hd	0.20	2.89	run_60_138.log
+89	bgj1_Sieve_hd	0.21	3.45	run_60_138.log
+90	bgj1_Sieve_hd	0.23	3.52	run_60_138.log
+91	bgj1_Sieve_hd	0.23	3.77	run_60_138.log
+92	bgj1_Sieve_hd	0.28	5.08	run_60_138.log
+93	bgj1_Sieve_hd	0.30	5.49	run_60_138.log
+94	bgj1_Sieve_hd	0.31	6.13	run_60_138.log
+95	bgj1_Sieve_hd	0.34	6.59	run_60_138.log
+96	bgj1_Sieve_hd	0.38	8.43	run_60_138.log
+97	bgj1_Sieve_hd	0.39	9.10	run_60_138.log
+98	bgj1_Sieve_hd	0.48	11.73	run_60_138.log
+99	bgj1_Sieve_hd	0.55	12.60	run_60_138.log
+100	bgj1_Sieve_hd	0.55	14.03	run_60_138.log
+101	bgj1_Sieve_hd	0.63	16.91	run_60_138.log
+102	bgj1_Sieve_hd	0.73	18.44	run_60_138.log
+103	bgj1_Sieve_hd	0.78	22.22	run_60_138.log
+104	bgj1_Sieve_hd	0.95	25.24	run_60_138.log
+105	bgj1_Sieve_hd	1.01	28.21	run_60_138.log
+106	bgj1_Sieve_hd	1.17	34.09	run_60_138.log
+107	bgj1_Sieve_hd	1.35	39.91	run_60_138.log
+108	bgj1_Sieve_hd	1.66	49.35	run_60_138.log
+109	bgj1_Sieve_hd	1.95	58.80	run_60_138.log
+110	bgj1_Sieve_hd	2.15	63.88	run_60_138.log
+111	bgj1_Sieve_hd	2.80	84.83	run_60_138.log
+112	bgj2_Sieve_hd	5.04	135.68	run_60_138.log
+113	bgj2_Sieve_hd	4.89	125.61	run_60_138.log
+114	bgj2_Sieve_hd	6.01	163.63	run_60_138.log
+115	bgj2_Sieve_hd	7.46	206.72	run_60_138.log
+116	bgj2_Sieve_hd	8.38	231.78	run_60_138.log
+117	bgj2_Sieve_hd	11.18	313.47	run_60_138.log
+118	bgj2_Sieve_hd	12.64	359.93	run_60_138.log
+119	bgj2_Sieve_hd	15.45	446.63	run_60_138.log
+120	bgj2_Sieve_hd	17.62	513.36	run_60_138.log
+121	bgj2_Sieve_hd	19.55	564.63	run_60_138.log
+122	bgj2_Sieve_hd	23.86	674.01	run_60_138.log
+123	bgj2_Sieve_hd	31.17	884.41	run_60_138.log
+124	bgj2_Sieve_hd	40.15	1082.80	run_60_138.log
+125	bgj2_Sieve_hd	49.92	1334.69	run_60_138.log
+126	bgj2_Sieve_hd	61.34	1621.06	run_60_138.log
+127	bgj2_Sieve_hd	81.98	1948.37	run_60_138.log
+128	bgj2_Sieve_hd	106.56	2497.27	run_60_138.log
+129	bgj2_Sieve_hd	152.46	3569.19	run_60_138.log
+130	bgj2_Sieve_hd	188.54	4396.85	run_60_138.log
+131	bgj2_Sieve_hd	274.12	5894.10	run_60_138.log
+132	bgj2_Sieve_hd	336.88	7136.25	run_60_138.log
+133	bgj2_Sieve_hd	515.13	9685.58	run_60_138.log
+134	bgj2_Sieve_hd	663.32	12356.07	run_60_138.log
+135	bgj2_Sieve_hd	840.42	15625.25	run_60_138.log
+136	bgj2_Sieve_hd	1043.98	19207.47	run_60_138.log
+137	bgj2_Sieve_hd	1566.20	26445.10	run_60_138.log
+138	bgj2_Sieve_hd	2444.04	44530.73	run_60_138.log
+138	bgj2_Sieve_hd	17.02	235.39	run_138_139_v3.log
+139	bgj2_Sieve_hd	4542.53	85120.47	run_138_139_v3.log
+139	bgj2_Sieve_hd	18.43	257.13	run_139_140.log
+140	bgj2_Sieve_hd	6202.44	114696.15	run_139_140.log
