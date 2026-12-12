@@ -2858,7 +2858,9 @@ int Pool_hd_t::load(long log_level) {
     // The A100 profile starts with a 64-GiB pinned arena; exhausting it makes
     // every worker wait in chunk_arena_t::allocate() with no worker left to
     // release a slot.  Grow once, before starting any recovery workers.
-    const long required_arena_chunks = (long)exist_ids.size() +
+    const long max_resident_chunks = std::min((long)exist_ids.size(),
+        pwc_manager->max_cached_chunks());
+    const long required_arena_chunks = max_resident_chunks +
         2 * _num_threads * taskChunks + load_ckpfcher_t::pfch_ahead + 256;
     const long arena_chunks = _ensure_regular_chunk_capacity(required_arena_chunks);
     if (recovery_trace) {
