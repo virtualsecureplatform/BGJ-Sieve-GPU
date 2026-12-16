@@ -1235,7 +1235,8 @@ buc_buffer_holder_t::buc_buffer_holder_t(Bucketer_t *bucketer) {
     pthread_spin_init(&gram_lock, PTHREAD_PROCESS_SHARED);
     this->num_devices   = _num_devices;
     this->num_threads   = bucketer->_num_threads;
-    this->streams       = (cudaStream_t *) malloc(num_threads * sizeof(cudaStream_t));
+    const long total_slots = num_threads * num_slots;
+    this->streams       = (cudaStream_t *) malloc(total_slots * sizeof(cudaStream_t));
     this->used_gram     = (long *) calloc(num_devices, sizeof(long));
     
     #if ENABLE_PROFILING
@@ -1248,7 +1249,7 @@ buc_buffer_holder_t::buc_buffer_holder_t(Bucketer_t *bucketer) {
     lg_dbg("#device %ld, CSD16 %ld, out_max_size %ld, gbuc_freq %d", num_devices, CSD16, out_max_size, gbuc_freq);
     
     /// runtime data
-    long nbytes_task_vecs  = ceil256(num_threads * sizeof(int32_t));
+    long nbytes_task_vecs  = ceil256(total_slots * sizeof(int32_t));
     long nbytes_h_center16 = ceil256(max_batch0 * CSD16 * sizeof(int8_t));
     long nbytes_h_norm     = ceil256(traits::taskVecs * sizeof(int32_t));
     long nbytes_h_out      = ceil256(max_batch0 * (out_max_size + 1) * sizeof(uint32_t));
@@ -1257,8 +1258,8 @@ buc_buffer_holder_t::buc_buffer_holder_t(Bucketer_t *bucketer) {
     long nbytes_h_gpu_bounce = gpu_native ?
         ceil256(gpu_write_bounce_nbytes) : 0;
     long nbytes_pinned = nbytes_task_vecs + nbytes_h_center16 +
-                         (nbytes_h_norm + nbytes_h_out + nbytes_h_gpu_write +
-                          nbytes_h_gpu_bounce) * num_threads;
+                         (nbytes_h_norm + nbytes_h_out) * total_slots +
+                         (nbytes_h_gpu_write + nbytes_h_gpu_bounce) * num_threads;
     nbytes_pinned = ((nbytes_pinned + 4095L) / 4096L) * 4096L;
     char *pinned_buf = NULL;
     if (_gpu_numa_host_alloc((void **)&pinned_buf, 4096, nbytes_pinned)) {
@@ -1269,12 +1270,12 @@ buc_buffer_holder_t::buc_buffer_holder_t(Bucketer_t *bucketer) {
     task_vecs  = (int32_t *)   pinned_buf;
     h_center16 = (int8_t *)    (pinned_buf + nbytes_task_vecs);
     d_center16 = (int8_t **)   malloc(num_threads * sizeof(int8_t *));
-    d_vec      = (int8_t **)   malloc(num_threads * sizeof(int8_t *));
-    h_norm     = (int32_t **)  malloc(num_threads * sizeof(int32_t *));
-    d_norm     = (int32_t **)  malloc(num_threads * sizeof(int32_t *));
-    d_n        = (int32_t **)  malloc(num_threads * sizeof(int32_t *));
-    h_out      = (uint32_t **) malloc(num_threads * sizeof(uint32_t *));
-    d_out      = (uint32_t **) malloc(num_threads * sizeof(uint32_t *));
+    d_vec      = (int8_t **)   malloc(total_slots * sizeof(int8_t *));
+    h_norm     = (int32_t **)  malloc(total_slots * sizeof(int32_t *));
+    d_norm     = (int32_t **)  malloc(total_slots * sizeof(int32_t *));
+    d_n        = (int32_t **)  malloc(total_slots * sizeof(int32_t *));
+    h_out      = (uint32_t **) malloc(total_slots * sizeof(uint32_t *));
+    d_out      = (uint32_t **) malloc(total_slots * sizeof(uint32_t *));
     if (gpu_native) {
         // run() chooses the largest power-of-two batch that fits the remaining
         // logical-bucket limit.  Even with no ready buckets it therefore cannot
@@ -1312,19 +1313,20 @@ buc_buffer_holder_t::buc_buffer_holder_t(Bucketer_t *bucketer) {
     }
     
     /// host init
-    for (int i = 0; i < num_threads; i++) {
-        h_norm[i] = (int32_t *) (pinned_buf + nbytes_task_vecs + nbytes_h_center16 + i * nbytes_h_norm);
-        h_out[i]  = (uint32_t *)(pinned_buf + nbytes_task_vecs + nbytes_h_center16 + num_threads * nbytes_h_norm + i * nbytes_h_out);
-        if (gpu_native) {
+    for (int s = 0; s < total_slots; s++) {
+        h_norm[s] = (int32_t *) (pinned_buf + nbytes_task_vecs + nbytes_h_center16 + s * nbytes_h_norm);
+        h_out[s]  = (uint32_t *)(pinned_buf + nbytes_task_vecs + nbytes_h_center16 + total_slots * nbytes_h_norm + s * nbytes_h_out);
+    }
+    if (gpu_native) {
+        const long slot_bytes = total_slots * (nbytes_h_norm + nbytes_h_out);
+        for (int i = 0; i < num_threads; i++) {
             h_gpu_write[i] = (bwc_gpu_write_desc_t *)(
                 pinned_buf + nbytes_task_vecs + nbytes_h_center16 +
-                num_threads * (nbytes_h_norm + nbytes_h_out) +
-                i * nbytes_h_gpu_write);
+                slot_bytes + i * nbytes_h_gpu_write);
             if (nbytes_h_gpu_bounce) {
                 h_gpu_peer_bounce[i] = (uint8_t *)(
                     pinned_buf + nbytes_task_vecs + nbytes_h_center16 +
-                    num_threads * (nbytes_h_norm + nbytes_h_out +
-                                   nbytes_h_gpu_write) +
+                    slot_bytes + num_threads * nbytes_h_gpu_write +
                     i * nbytes_h_gpu_bounce);
             }
         }
@@ -1379,31 +1381,33 @@ buc_buffer_holder_t::~buc_buffer_holder_t() {
 int buc_buffer_holder_t::device_init(int tid) {
     int device_ptr = hw::gpu_ptr(tid, num_threads);
     CHECK_CUDA_ERR(cudaSetDevice(hw::gpu_id_list[device_ptr]));
-    CHECK_CUDA_ERR(cudaStreamCreate(&streams[tid]));
-
-    #if ENABLE_PROFILING
-    for (int i = 0; i < traits::taskChunks; i++) {
-        CHECK_CUDA_ERR(cudaEventCreate(&logger->h2d_start[tid][i]));
-        CHECK_CUDA_ERR(cudaEventCreate(&logger->h2d_stop[tid][i]));
-    }
-    CHECK_CUDA_ERR(cudaEventCreate(&logger->d2h_start[tid]));
-    CHECK_CUDA_ERR(cudaEventCreate(&logger->d2h_stop[tid]));
-    CHECK_CUDA_ERR(cudaEventCreate(&logger->kernel_start[tid]));
-    CHECK_CUDA_ERR(cudaEventCreate(&logger->h2d_norm_start[tid]));
-    #endif
-
     if (tid == 0 || hw::gpu_ptr(tid - 1, num_threads) != device_ptr)
         CHECK_CUDA_ERR(cudaMalloc(&d_center16[device_ptr], max_batch0 * CSD16 * sizeof(int8_t)));
-    CHECK_CUDA_ERR(cudaMalloc(&d_norm[tid], traits::taskVecs * sizeof(int32_t)));
-    CHECK_CUDA_ERR(cudaMalloc(&d_vec[tid], traits::taskVecs * CSD16 * sizeof(int8_t)));
-    // Kernels prefetch whole tiles even for empty/partial tasks. Initialize the
-    // allocation once; per-task tail norms are masked by the existing kernel.
-    CHECK_CUDA_ERR(cudaMemsetAsync(d_norm[tid], 0x3f,
-                                  traits::taskVecs * sizeof(int32_t), streams[tid]));
-    CHECK_CUDA_ERR(cudaMemsetAsync(d_vec[tid], 0,
-                                  traits::taskVecs * CSD16, streams[tid]));
-    CHECK_CUDA_ERR(cudaMalloc(&d_n[tid], sizeof(int32_t)));
-    CHECK_CUDA_ERR(cudaMalloc(&d_out[tid], max_batch0 * (out_max_size + 1L) * sizeof(uint32_t)));
+
+    for (int slot = 0; slot < num_slots; slot++) {
+        const int sidx = tid * num_slots + slot;
+        CHECK_CUDA_ERR(cudaStreamCreate(&streams[sidx]));
+        #if ENABLE_PROFILING
+        for (int i = 0; i < traits::taskChunks; i++) {
+            CHECK_CUDA_ERR(cudaEventCreate(&logger->h2d_start[sidx][i]));
+            CHECK_CUDA_ERR(cudaEventCreate(&logger->h2d_stop[sidx][i]));
+        }
+        CHECK_CUDA_ERR(cudaEventCreate(&logger->d2h_start[sidx]));
+        CHECK_CUDA_ERR(cudaEventCreate(&logger->d2h_stop[sidx]));
+        CHECK_CUDA_ERR(cudaEventCreate(&logger->kernel_start[sidx]));
+        CHECK_CUDA_ERR(cudaEventCreate(&logger->h2d_norm_start[sidx]));
+        #endif
+        CHECK_CUDA_ERR(cudaMalloc(&d_norm[sidx], traits::taskVecs * sizeof(int32_t)));
+        CHECK_CUDA_ERR(cudaMalloc(&d_vec[sidx], traits::taskVecs * CSD16 * sizeof(int8_t)));
+        // Kernels prefetch whole tiles even for empty/partial tasks. Initialize the
+        // allocation once; per-task tail norms are masked by the existing kernel.
+        CHECK_CUDA_ERR(cudaMemsetAsync(d_norm[sidx], 0x3f,
+                                      traits::taskVecs * sizeof(int32_t), streams[sidx]));
+        CHECK_CUDA_ERR(cudaMemsetAsync(d_vec[sidx], 0,
+                                      traits::taskVecs * CSD16, streams[sidx]));
+        CHECK_CUDA_ERR(cudaMalloc(&d_n[sidx], sizeof(int32_t)));
+        CHECK_CUDA_ERR(cudaMalloc(&d_out[sidx], max_batch0 * (out_max_size + 1L) * sizeof(uint32_t)));
+    }
     if (gpu_native) {
         CHECK_CUDA_ERR(cudaMalloc(&d_gpu_write[tid],
                                   max_batch0 * sizeof(bwc_gpu_write_desc_t)));
@@ -1435,20 +1439,20 @@ int buc_buffer_holder_t::device_init(int tid) {
     
     if (tid == 0) {
         CHECK_CUDA_ERR(cudaMalloc(&state, sizeof(curandState) * buccg_blocks * buccg_threads));
-        init_curand<<<buccg_blocks, buccg_threads, 0, streams[tid]>>>(
+        init_curand<<<buccg_blocks, buccg_threads, 0, streams[0]>>>(
             state, __sieve_rng_seed(bucketer->_pool, 0x6275636b65746572ULL,
                                     num_threads));
-        CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
+        CHECK_CUDA_ERR(cudaStreamSynchronize(streams[0]));
     }
 
     
     pthread_spin_lock(&gram_lock);
     if (tid == 0 || hw::gpu_ptr(tid - 1, num_threads) != device_ptr)
         used_gram[device_ptr] += max_batch0 * CSD16 * sizeof(int8_t);
-    used_gram[device_ptr] += traits::taskVecs * sizeof(int32_t);
-    used_gram[device_ptr] += traits::taskVecs * CSD16 * sizeof(int8_t);
-    used_gram[device_ptr] += sizeof(int32_t);
-    used_gram[device_ptr] += max_batch0 * (out_max_size + 1) * sizeof(uint32_t);
+    used_gram[device_ptr] += num_slots * (traits::taskVecs * sizeof(int32_t) +
+                                          traits::taskVecs * CSD16 * sizeof(int8_t) +
+                                          sizeof(int32_t) +
+                                          max_batch0 * (out_max_size + 1) * sizeof(uint32_t));
     if (gpu_native) {
         used_gram[device_ptr] += max_batch0 * sizeof(bwc_gpu_write_desc_t) +
                                  gpu_write_stage_capacity *
@@ -1473,23 +1477,25 @@ int buc_buffer_holder_t::device_init(int tid) {
 int buc_buffer_holder_t::device_done(int tid) {
     int device_ptr = hw::gpu_ptr(tid, num_threads);
 
-    #if ENABLE_PROFILING
-    for (int i = 0; i < traits::taskChunks; i++) {
-        CHECK_CUDA_ERR(cudaEventDestroy(logger->h2d_start[tid][i]));
-        CHECK_CUDA_ERR(cudaEventDestroy(logger->h2d_stop[tid][i]));
-    }
-    CHECK_CUDA_ERR(cudaEventDestroy(logger->d2h_start[tid]));
-    CHECK_CUDA_ERR(cudaEventDestroy(logger->d2h_stop[tid]));
-    CHECK_CUDA_ERR(cudaEventDestroy(logger->kernel_start[tid]));
-    CHECK_CUDA_ERR(cudaEventDestroy(logger->h2d_norm_start[tid]));
-    #endif
-
     if (tid == 0 || hw::gpu_ptr(tid - 1, num_threads) != device_ptr)
         CHECK_CUDA_ERR(cudaFree(d_center16[device_ptr]));
-    CHECK_CUDA_ERR(cudaFree(d_vec[tid]));
-    CHECK_CUDA_ERR(cudaFree(d_norm[tid]));
-    CHECK_CUDA_ERR(cudaFree(d_n[tid]));
-    CHECK_CUDA_ERR(cudaFree(d_out[tid]));
+    for (int slot = 0; slot < num_slots; slot++) {
+        const int sidx = tid * num_slots + slot;
+        #if ENABLE_PROFILING
+        for (int i = 0; i < traits::taskChunks; i++) {
+            CHECK_CUDA_ERR(cudaEventDestroy(logger->h2d_start[sidx][i]));
+            CHECK_CUDA_ERR(cudaEventDestroy(logger->h2d_stop[sidx][i]));
+        }
+        CHECK_CUDA_ERR(cudaEventDestroy(logger->d2h_start[sidx]));
+        CHECK_CUDA_ERR(cudaEventDestroy(logger->d2h_stop[sidx]));
+        CHECK_CUDA_ERR(cudaEventDestroy(logger->kernel_start[sidx]));
+        CHECK_CUDA_ERR(cudaEventDestroy(logger->h2d_norm_start[sidx]));
+        #endif
+        CHECK_CUDA_ERR(cudaFree(d_vec[sidx]));
+        CHECK_CUDA_ERR(cudaFree(d_norm[sidx]));
+        CHECK_CUDA_ERR(cudaFree(d_n[sidx]));
+        CHECK_CUDA_ERR(cudaFree(d_out[sidx]));
+    }
     if (gpu_native) {
         CHECK_CUDA_ERR(cudaFree(d_gpu_write[tid]));
         CHECK_CUDA_ERR(cudaFree(d_gpu_write_norm[tid]));
@@ -1511,15 +1517,17 @@ int buc_buffer_holder_t::device_done(int tid) {
     
     if (tid == 0) CHECK_CUDA_ERR(cudaFree(state));
     
-    CHECK_CUDA_ERR(cudaStreamDestroy(streams[tid]));
+    for (int slot = 0; slot < num_slots; slot++) {
+        CHECK_CUDA_ERR(cudaStreamDestroy(streams[tid * num_slots + slot]));
+    }
     
     pthread_spin_lock(&gram_lock);
     if (tid == 0 || hw::gpu_ptr(tid - 1, num_threads) != device_ptr)
         used_gram[device_ptr] -= max_batch0 * CSD16 * sizeof(int8_t);
-    used_gram[device_ptr] -= traits::taskVecs * sizeof(int32_t);
-    used_gram[device_ptr] -= traits::taskVecs * CSD16 * sizeof(int8_t);
-    used_gram[device_ptr] -= sizeof(int32_t);
-    used_gram[device_ptr] -= max_batch0 * (out_max_size + 1) * sizeof(uint32_t);
+    used_gram[device_ptr] -= num_slots * (traits::taskVecs * sizeof(int32_t) +
+                                          traits::taskVecs * CSD16 * sizeof(int8_t) +
+                                          sizeof(int32_t) +
+                                          max_batch0 * (out_max_size + 1) * sizeof(uint32_t));
     if (gpu_native) {
         used_gram[device_ptr] -= max_batch0 * sizeof(bwc_gpu_write_desc_t) +
                                  gpu_write_stage_capacity *
@@ -1575,7 +1583,7 @@ int buc_buffer_holder_t::center_prep(int batch0, int &first_batch) {
 
     /// prepare other runtime data
     curr_batch0 = batch0;
-    for (int i = 0; i < num_threads; i++) task_vecs[i] = 0;
+    for (int i = 0; i < num_threads * num_slots; i++) task_vecs[i] = 0;
 
     kernel = traits::kernel_chooser(batch0, CSD16);
     if (!kernel) {
@@ -1590,112 +1598,138 @@ int buc_buffer_holder_t::center_prep(int batch0, int &first_batch) {
 }
 
 
-int buc_buffer_holder_t::h2d(int tid, chunk_t *chunk) {
-    if (tid < 0 || tid >= num_threads || !chunk || chunk->size < 0 ||
-        chunk->size > Pool_hd_t::chunk_max_nvecs || task_vecs[tid] < 0 ||
-        (uint64_t)task_vecs[tid] + chunk->size > traits::taskVecs) {
+int buc_buffer_holder_t::h2d(int tid, int slot, chunk_t *chunk) {
+    if (tid < 0 || tid >= num_threads || slot < 0 || slot >= num_slots) {
+        fprintf(stderr, "[BUCKET-BOUNDS] invalid H2D slot tid=%d slot=%d\n", tid, slot);
+        abort();
+    }
+    const int sidx = tid * num_slots + slot;
+    if (!chunk || chunk->size < 0 ||
+        chunk->size > Pool_hd_t::chunk_max_nvecs || task_vecs[sidx] < 0 ||
+        (uint64_t)task_vecs[sidx] + chunk->size > traits::taskVecs) {
         fprintf(stderr, "[BUCKET-BOUNDS] invalid H2D task tid=%d CSD=%ld\n", tid, (long)CSD);
         abort();
     }
     #if ENABLE_PROFILING
-    CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_start[tid][logger->h2d_count[tid]], streams[tid]));
+    CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_start[sidx][logger->h2d_count[sidx]], streams[sidx]));
     #endif
-    CHECK_CUDA_ERR(cudaMemcpyAsync(d_vec[tid] + CSD * task_vecs[tid], chunk->vec, 
-                    chunk->size * CSD, cudaMemcpyHostToDevice, streams[tid]));
+    CHECK_CUDA_ERR(cudaMemcpyAsync(d_vec[sidx] + CSD * task_vecs[sidx], chunk->vec,
+                    chunk->size * CSD, cudaMemcpyHostToDevice, streams[sidx]));
     #if ENABLE_PROFILING
-    CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_stop[tid][logger->h2d_count[tid]], streams[tid]));
-    logger->h2d_count[tid]++;
+    CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_stop[sidx][logger->h2d_count[sidx]], streams[sidx]));
+    logger->h2d_count[sidx]++;
     #endif
-    memcpy(h_norm[tid] + task_vecs[tid], chunk->norm, chunk->size * sizeof(int32_t));
-    task_vecs[tid] += chunk->size;
+    memcpy(h_norm[sidx] + task_vecs[sidx], chunk->norm, chunk->size * sizeof(int32_t));
+    task_vecs[sidx] += chunk->size;
     return 0;
 }
 
-int buc_buffer_holder_t::run(int tid) {
-    if (tid < 0 || tid >= num_threads || task_vecs[tid] < 0 ||
-        (uint64_t)task_vecs[tid] > traits::taskVecs || !kernel ||
+int buc_buffer_holder_t::launch_run(int tid, int slot) {
+    if (tid < 0 || tid >= num_threads || slot < 0 || slot >= num_slots) {
+        fprintf(stderr, "[BUCKET-BOUNDS] invalid kernel slot tid=%d slot=%d\n", tid, slot);
+        abort();
+    }
+    const int sidx = tid * num_slots + slot;
+    if (task_vecs[sidx] < 0 ||
+        (uint64_t)task_vecs[sidx] > traits::taskVecs || !kernel ||
         curr_batch0 < 16 || curr_batch0 > max_batch0) {
         fprintf(stderr, "[BUCKET-BOUNDS] invalid kernel task tid=%d\n", tid);
         abort();
     }
     int device_ptr = hw::gpu_ptr(tid, num_threads);
     #if ENABLE_PROFILING
-    CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_norm_start[tid], streams[tid]));
+    CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_norm_start[sidx], streams[sidx]));
     #endif
-    CHECK_CUDA_ERR(cudaMemcpyAsync(d_norm[tid], h_norm[tid], task_vecs[tid] * sizeof(int32_t), 
-                        cudaMemcpyHostToDevice, streams[tid]));
-    CHECK_CUDA_ERR(cudaMemcpyAsync(d_n[tid], &task_vecs[tid], sizeof(int32_t), 
-                        cudaMemcpyHostToDevice, streams[tid])); 
+    CHECK_CUDA_ERR(cudaMemcpyAsync(d_norm[sidx], h_norm[sidx], task_vecs[sidx] * sizeof(int32_t),
+                        cudaMemcpyHostToDevice, streams[sidx]));
+    CHECK_CUDA_ERR(cudaMemcpyAsync(d_n[sidx], &task_vecs[sidx], sizeof(int32_t),
+                        cudaMemcpyHostToDevice, streams[sidx]));
     #if ENABLE_PROFILING
-    CHECK_CUDA_ERR(cudaEventRecord(logger->kernel_start[tid], streams[tid]));
+    CHECK_CUDA_ERR(cudaEventRecord(logger->kernel_start[sidx], streams[sidx]));
     #endif
-    CHECK_CUDA_ERR(cudaMemsetAsync(d_out[tid], 0, curr_batch0 * sizeof(uint32_t), streams[tid]));
-    kernel<<<traits::kernelBlocks, traits::blockThreads, traits::l0_shmem, streams[tid]>>>(
-        d_out[tid], out_max_size, NULL, d_norm[tid], d_center16[device_ptr], 0, d_vec[tid], d_n[tid], alpha0, CSD, gbuc_freq, 0
+    CHECK_CUDA_ERR(cudaMemsetAsync(d_out[sidx], 0, curr_batch0 * sizeof(uint32_t), streams[sidx]));
+    kernel<<<traits::runtime_kernel_blocks(), traits::blockThreads, traits::l0_shmem, streams[sidx]>>>(
+        d_out[sidx], out_max_size, NULL, d_norm[sidx], d_center16[device_ptr], 0, d_vec[sidx], d_n[sidx], alpha0, CSD, gbuc_freq, 0
     );
     #if ENABLE_PROFILING
-    CHECK_CUDA_ERR(cudaEventRecord(logger->d2h_start[tid], streams[tid]));
+    CHECK_CUDA_ERR(cudaEventRecord(logger->d2h_start[sidx], streams[sidx]));
     #endif
     const bool copy_counts_only =
-        gpu_native && !gpu_native_verify_enabled && !bucketer->_measure_stale;
+        gpu_native && !batch_has_host_buckets && !gpu_native_verify_enabled && !bucketer->_measure_stale;
     const size_t d2h_nbytes = copy_counts_only
         ? (size_t)curr_batch0 * sizeof(uint32_t)
         : (size_t)curr_batch0 * (out_max_size + 1) * sizeof(uint32_t);
-    CHECK_CUDA_ERR(cudaMemcpyAsync(h_out[tid], d_out[tid], d2h_nbytes, cudaMemcpyDeviceToHost, streams[tid]));
-    h_out_entries_ready[tid] = !copy_counts_only;
+    CHECK_CUDA_ERR(cudaMemcpyAsync(h_out[sidx], d_out[sidx], d2h_nbytes, cudaMemcpyDeviceToHost, streams[sidx]));
+    h_out_entries_ready[sidx] = !copy_counts_only;
     #if ENABLE_PROFILING
-    CHECK_CUDA_ERR(cudaEventRecord(logger->d2h_stop[tid], streams[tid]));
+    CHECK_CUDA_ERR(cudaEventRecord(logger->d2h_stop[sidx], streams[sidx]));
     #endif
-    CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
+    return 0;
+}
+
+int buc_buffer_holder_t::sync_run(int tid, int slot) {
+    if (tid < 0 || tid >= num_threads || slot < 0 || slot >= num_slots) return -1;
+    const int sidx = tid * num_slots + slot;
+    CHECK_CUDA_ERR(cudaStreamSynchronize(streams[sidx]));
     #if ENABLE_PROFILING
     {
         float h2d_tt, d2h_tt, kernel_tt;
-        CHECK_CUDA_ERR(cudaEventElapsedTime(&h2d_tt, logger->h2d_norm_start[tid], logger->kernel_start[tid]));
-        CHECK_CUDA_ERR(cudaEventElapsedTime(&kernel_tt, logger->kernel_start[tid], logger->d2h_start[tid]));
-        CHECK_CUDA_ERR(cudaEventElapsedTime(&d2h_tt, logger->d2h_start[tid], logger->d2h_stop[tid]));
-        for (int i = 0; i < logger->h2d_count[tid]; i++) {
+        CHECK_CUDA_ERR(cudaEventElapsedTime(&h2d_tt, logger->h2d_norm_start[sidx], logger->kernel_start[sidx]));
+        CHECK_CUDA_ERR(cudaEventElapsedTime(&kernel_tt, logger->kernel_start[sidx], logger->d2h_start[sidx]));
+        CHECK_CUDA_ERR(cudaEventElapsedTime(&d2h_tt, logger->d2h_start[sidx], logger->d2h_stop[sidx]));
+        for (int i = 0; i < logger->h2d_count[sidx]; i++) {
             float tt;
-            CHECK_CUDA_ERR(cudaEventElapsedTime(&tt, logger->h2d_start[tid][i], logger->h2d_stop[tid][i]));
+            CHECK_CUDA_ERR(cudaEventElapsedTime(&tt, logger->h2d_start[sidx][i], logger->h2d_stop[sidx][i]));
             h2d_tt += tt;
         }
-        logger->h2d_count[tid] = 0;
+        logger->h2d_count[sidx] = 0;
         logger->ev_kernel_us += 1000.f * kernel_tt;
         logger->ev_d2h_us += 1000.f * d2h_tt;
         logger->ev_h2d_us += 1000.f * h2d_tt;
-        logger->ev_kernel_vmmas += ceil(task_vecs[tid] / 16.0) * curr_batch0 / 16.0;
+        logger->ev_kernel_vmmas += ceil(task_vecs[sidx] / 16.0) * curr_batch0 / 16.0;
+        const size_t d2h_nbytes = h_out_entries_ready[sidx]
+            ? (size_t)curr_batch0 * (out_max_size + 1) * sizeof(uint32_t)
+            : (size_t)curr_batch0 * sizeof(uint32_t);
         logger->ev_d2h_nbytes += d2h_nbytes;
-        logger->ev_h2d_nbytes += task_vecs[tid] * CSD * sizeof(int8_t) + task_vecs[tid] * sizeof(int32_t);
+        logger->ev_h2d_nbytes += task_vecs[sidx] * CSD * sizeof(int8_t) + task_vecs[sidx] * sizeof(int32_t);
     }
     #endif
     int full_count = 0;
     for (int i = 0; i < curr_batch0; i++) {
-        if (h_out[tid][i] > out_max_size) { h_out[tid][i] = out_max_size; full_count++; }
+        if (h_out[sidx][i] > out_max_size) { h_out[sidx][i] = out_max_size; full_count++; }
     }
     /// if (full_count > 0.5 * curr_batch0) lg_warn("%d / %d buckets full", full_count, curr_batch0);
-    task_vecs[tid] = 0;
+    task_vecs[sidx] = 0;
     return 0;
 }
 
-int buc_buffer_holder_t::out(int tid, int bid, int *num, int **entry) {
-    if (tid < 0 || tid >= num_threads || bid < 0 || bid >= curr_batch0) return -1;
+int buc_buffer_holder_t::run(int tid, int slot) {
+    launch_run(tid, slot);
+    return sync_run(tid, slot);
+}
 
-    *num = h_out[tid][bid];
-    *entry = (int *)(h_out[tid] + curr_batch0 + out_max_size * bid);
+int buc_buffer_holder_t::out(int tid, int slot, int bid, int *num, int **entry) {
+    if (tid < 0 || tid >= num_threads || slot < 0 || slot >= num_slots || bid < 0 || bid >= curr_batch0) return -1;
+    const int sidx = tid * num_slots + slot;
+    *num = h_out[sidx][bid];
+    *entry = (int *)(h_out[sidx] + curr_batch0 + out_max_size * bid);
     return 0;
 }
 
-void buc_buffer_holder_t::ensure_host_entries(int tid) {
-    if (tid < 0 || tid >= num_threads || h_out_entries_ready[tid]) return;
+void buc_buffer_holder_t::ensure_host_entries(int tid, int slot) {
+    if (tid < 0 || tid >= num_threads || slot < 0 || slot >= num_slots) return;
+    const int sidx = tid * num_slots + slot;
+    if (h_out_entries_ready[sidx]) return;
     const size_t nbytes = (size_t)curr_batch0 * out_max_size * sizeof(uint32_t);
     CHECK_CUDA_ERR(cudaSetDevice(hw::gpu_id_list[hw::gpu_ptr(tid, num_threads)]));
     CHECK_CUDA_ERR(cudaMemcpyAsync(
-        h_out[tid] + curr_batch0, d_out[tid] + curr_batch0,
-        nbytes, cudaMemcpyDeviceToHost, streams[tid]));
-    CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
+        h_out[sidx] + curr_batch0, d_out[sidx] + curr_batch0,
+        nbytes, cudaMemcpyDeviceToHost, streams[sidx]));
+    CHECK_CUDA_ERR(cudaStreamSynchronize(streams[sidx]));
     #if ENABLE_PROFILING
     logger->ev_d2h_nbytes += nbytes;
     #endif
-    h_out_entries_ready[tid] = true;
+    h_out_entries_ready[sidx] = true;
 }
 
 bool buc_buffer_holder_t::gpu_native_reserve(int tid, int bid, int bucket_id,
@@ -1706,8 +1740,9 @@ bool buc_buffer_holder_t::gpu_native_reserve(int tid, int bid, int bucket_id,
         bucket_id, entry_size, &h_gpu_write[tid][bid]);
 }
 
-int buc_buffer_holder_t::gpu_native_begin(int tid) {
-    if (!gpu_native || tid < 0 || tid >= num_threads) return 0;
+int buc_buffer_holder_t::gpu_native_begin(int tid, int slot) {
+    if (!gpu_native || tid < 0 || tid >= num_threads || slot < 0 || slot >= num_slots) return 0;
+    const int sidx = tid * num_slots + slot;
     bool have_work = false;
     const int source_device = hw::gpu_ptr(tid, num_threads);
     int32_t peer_begin[MAX_NUM_DEVICE] = {};
@@ -1742,11 +1777,11 @@ int buc_buffer_holder_t::gpu_native_begin(int tid) {
     }
 
     CHECK_CUDA_ERR(cudaSetDevice(hw::gpu_id_list[source_device]));
-    CHECK_CUDA_ERR(cudaEventRecord(gpu_write_start[tid], streams[tid]));
+    CHECK_CUDA_ERR(cudaEventRecord(gpu_write_start[tid], streams[sidx]));
     CHECK_CUDA_ERR(cudaMemcpyAsync(
         d_gpu_write[tid], h_gpu_write[tid],
         curr_batch0 * sizeof(bwc_gpu_write_desc_t),
-        cudaMemcpyHostToDevice, streams[tid]));
+        cudaMemcpyHostToDevice, streams[sidx]));
     static const bool direct_stores = [] {
         const char *value = getenv("HD_GPU_NATIVE_BWC_DIRECT_STORES");
         if (value) return atoi(value) != 0;
@@ -1760,9 +1795,9 @@ int buc_buffer_holder_t::gpu_native_begin(int tid) {
             can_write_direct = false;
     }
     if (can_write_direct) {
-        __write_exact_buckets_direct<<<curr_batch0, 256, 0, streams[tid]>>>(
-            d_gpu_write[tid], d_out[tid], out_max_size, curr_batch0,
-            d_norm[tid], d_vec[tid], CSD);
+        __write_exact_buckets_direct<<<curr_batch0, 256, 0, streams[sidx]>>>(
+            d_gpu_write[tid], d_out[sidx], out_max_size, curr_batch0,
+            d_norm[sidx], d_vec[sidx], CSD);
         CHECK_LAST_ERR;
         for (int peer = 0; peer < num_devices; ++peer) {
             if (peer != source_device)
@@ -1770,20 +1805,20 @@ int buc_buffer_holder_t::gpu_native_begin(int tid) {
                     (uint64_t)peer_size[peer] * (CSD + sizeof(int32_t)),
                     std::memory_order_relaxed);
         }
-        CHECK_CUDA_ERR(cudaEventRecord(gpu_write_stop[tid], streams[tid]));
+        CHECK_CUDA_ERR(cudaEventRecord(gpu_write_stop[tid], streams[sidx]));
         // The wait path publishes bucket writes only after this stream ends.
         gpu_write_pending[tid] = 2;
         return 0;
     }
-    __materialize_exact_buckets<<<curr_batch0, 256, 0, streams[tid]>>>(
-        d_gpu_write[tid], d_out[tid], out_max_size, curr_batch0,
-        d_norm[tid], d_vec[tid], d_gpu_write_norm[tid],
+    __materialize_exact_buckets<<<curr_batch0, 256, 0, streams[sidx]>>>(
+        d_gpu_write[tid], d_out[sidx], out_max_size, curr_batch0,
+        d_norm[sidx], d_vec[sidx], d_gpu_write_norm[tid],
         d_gpu_write_vec[tid], CSD);
     CHECK_LAST_ERR;
     // Fast path for 2-GPU host-staged bounce when the entire peer payload fits
     // in the worker's private pinned bounce buffer: chain D2H behind gather on
-    // streams[tid] (one sync instead of five), then launch local scatter and
-    // asynchronous peer H2D + peer scatter concurrently. gpu_native_wait(tid)
+    // streams[sidx] (one sync instead of five), then launch local scatter and
+    // asynchronous peer H2D + peer scatter concurrently. gpu_native_wait(tid, slot)
     // synchronizes peer_stream before h_gpu_peer_bounce[tid] can be reused.
     if (num_devices == 2) {
         const int peer = 1 - source_device;
@@ -1792,11 +1827,11 @@ int buc_buffer_holder_t::gpu_native_begin(int tid) {
             gpu_peer_direct[source_device * MAX_NUM_DEVICE + peer].load(
                 std::memory_order_relaxed) != 0;
         if (count == 0) {
-            __scatter_exact_buckets<<<curr_batch0, 256, 0, streams[tid]>>>(
+            __scatter_exact_buckets<<<curr_batch0, 256, 0, streams[sidx]>>>(
                 d_gpu_write[tid], d_gpu_write_norm[tid], d_gpu_write_vec[tid],
                 curr_batch0, source_device, CSD);
             CHECK_LAST_ERR;
-            CHECK_CUDA_ERR(cudaEventRecord(gpu_write_stop[tid], streams[tid]));
+            CHECK_CUDA_ERR(cudaEventRecord(gpu_write_stop[tid], streams[sidx]));
             gpu_write_pending[tid] = 1;
             return 0;
         }
@@ -1811,17 +1846,17 @@ int buc_buffer_holder_t::gpu_native_begin(int tid) {
                 CHECK_CUDA_ERR(cudaMemcpyAsync(
                     h_gpu_peer_bounce[tid],
                     d_gpu_write_norm[tid] + begin, norm_nbytes,
-                    cudaMemcpyDeviceToHost, streams[tid]));
+                    cudaMemcpyDeviceToHost, streams[sidx]));
                 CHECK_CUDA_ERR(cudaMemcpyAsync(
                     h_gpu_peer_bounce[tid] + norm_off,
                     d_gpu_write_vec[tid] + begin * CSD, vec_nbytes,
-                    cudaMemcpyDeviceToHost, streams[tid]));
-                CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
-                __scatter_exact_buckets<<<curr_batch0, 256, 0, streams[tid]>>>(
+                    cudaMemcpyDeviceToHost, streams[sidx]));
+                CHECK_CUDA_ERR(cudaStreamSynchronize(streams[sidx]));
+                __scatter_exact_buckets<<<curr_batch0, 256, 0, streams[sidx]>>>(
                     d_gpu_write[tid], d_gpu_write_norm[tid], d_gpu_write_vec[tid],
                     curr_batch0, source_device, CSD);
                 CHECK_LAST_ERR;
-                CHECK_CUDA_ERR(cudaEventRecord(gpu_write_stop[tid], streams[tid]));
+                CHECK_CUDA_ERR(cudaEventRecord(gpu_write_stop[tid], streams[sidx]));
 
                 CHECK_CUDA_ERR(cudaSetDevice(hw::gpu_id_list[peer]));
                 CHECK_CUDA_ERR(cudaMemcpyAsync(
@@ -1851,7 +1886,7 @@ int buc_buffer_holder_t::gpu_native_begin(int tid) {
     // Source staging is complete before any destination stream consumes it.
     // Use direct peer copies when every requested CUDA peer link is available;
     // retain the bounded pinned-host path as a per-link failure fallback.
-    CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
+    CHECK_CUDA_ERR(cudaStreamSynchronize(streams[sidx]));
     for (int peer = 0; peer < num_devices; peer++) {
         if (peer == source_device || peer_size[peer] == 0) continue;
         const int peer_index = tid * num_devices + peer;
@@ -1905,8 +1940,8 @@ int buc_buffer_holder_t::gpu_native_begin(int tid) {
                 CHECK_CUDA_ERR(cudaMemcpyAsync(
                     h_gpu_peer_bounce[tid],
                     (const uint8_t *)src + offset, step,
-                    cudaMemcpyDeviceToHost, streams[tid]));
-                CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
+                    cudaMemcpyDeviceToHost, streams[sidx]));
+                CHECK_CUDA_ERR(cudaStreamSynchronize(streams[sidx]));
                 CHECK_CUDA_ERR(cudaSetDevice(hw::gpu_id_list[peer]));
                 CHECK_CUDA_ERR(cudaMemcpyAsync(
                     (uint8_t *)dst + offset, h_gpu_peer_bounce[tid], step,
@@ -1938,20 +1973,21 @@ int buc_buffer_holder_t::gpu_native_begin(int tid) {
     }
 
     CHECK_CUDA_ERR(cudaSetDevice(hw::gpu_id_list[source_device]));
-    __scatter_exact_buckets<<<curr_batch0, 256, 0, streams[tid]>>>(
+    __scatter_exact_buckets<<<curr_batch0, 256, 0, streams[sidx]>>>(
         d_gpu_write[tid], d_gpu_write_norm[tid], d_gpu_write_vec[tid],
         curr_batch0, source_device, CSD);
     CHECK_LAST_ERR;
-    CHECK_CUDA_ERR(cudaEventRecord(gpu_write_stop[tid], streams[tid]));
+    CHECK_CUDA_ERR(cudaEventRecord(gpu_write_stop[tid], streams[sidx]));
     gpu_write_pending[tid] = 1;
     return 0;
 }
 
-int buc_buffer_holder_t::gpu_native_wait(int tid) {
-    if (!gpu_native || tid < 0 || tid >= num_threads ||
+int buc_buffer_holder_t::gpu_native_wait(int tid, int slot) {
+    if (!gpu_native || tid < 0 || tid >= num_threads || slot < 0 || slot >= num_slots ||
         !gpu_write_pending[tid]) return 0;
+    const int sidx = tid * num_slots + slot;
     const int source_device = hw::gpu_ptr(tid, num_threads);
-    CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
+    CHECK_CUDA_ERR(cudaStreamSynchronize(streams[sidx]));
     for (int peer = 0; gpu_write_pending[tid] == 1 && peer < num_devices; peer++) {
         if (peer == source_device) continue;
         bool have_peer_work = false;
@@ -1979,10 +2015,11 @@ int buc_buffer_holder_t::gpu_native_wait(int tid) {
 }
 
 int buc_buffer_holder_t::gpu_native_verify(
-        int tid, int bid, chunk_t **working_chunk, int task_chunks,
+        int tid, int slot, int bid, chunk_t **working_chunk, int task_chunks,
         const int32_t *working_chunk_size) {
     if (!gpu_native_verify_enabled || tid < 0 || tid >= num_threads ||
-        bid < 0 || bid >= curr_batch0) return 0;
+        slot < 0 || slot >= num_slots || bid < 0 || bid >= curr_batch0) return 0;
+    const int sidx = tid * num_slots + slot;
     const bwc_gpu_write_desc_t &desc = h_gpu_write[tid][bid];
     if (!desc.enabled || desc.write_size <= 0) return 0;
 
@@ -2006,7 +2043,7 @@ int buc_buffer_holder_t::gpu_native_verify(
         begin = end;
     }
 
-    const uint32_t *entries = h_out[tid] + curr_batch0 + out_max_size * bid;
+    const uint32_t *entries = h_out[sidx] + curr_batch0 + out_max_size * bid;
     for (int out_pos = 0; out_pos < desc.write_size; out_pos++) {
         const uint32_t entry = entries[desc.entry_size - 1 - out_pos];
         const int flat_pos = entry >> 1;
@@ -2036,7 +2073,7 @@ int buc_buffer_holder_t::gpu_native_verify(
             }
             CHECK_CUDA_ERR(cudaSetDevice(
                 hw::gpu_id_list[source_device]));
-            CHECK_CUDA_ERR(cudaMemcpy(&source_gpu_norm, d_norm[tid] + flat_pos,
+            CHECK_CUDA_ERR(cudaMemcpy(&source_gpu_norm, d_norm[sidx] + flat_pos,
                                       sizeof(source_gpu_norm),
                                       cudaMemcpyDeviceToHost));
             CHECK_CUDA_ERR(cudaMemcpy(
@@ -2433,6 +2470,7 @@ int Bucketer_t::run() {
     /// prepare runtime data
     flag = 0;
     buc_id = (int32_t *) malloc(_max_batch0 * sizeof(int32_t));
+    buc_is_gpu_native = (uint8_t *) calloc(_max_batch0, sizeof(uint8_t));
     ctr_record = (int8_t *) malloc(BWC_MAX_BUCKETS * Pool_hd_t::vec_nbytes);
     buc_iter = new buc_iterator_t(this);
     // Every full task consumes taskChunks pool chunks; only the final task of
@@ -2539,11 +2577,26 @@ int Bucketer_t::run() {
                    (flag & flag_stuck);
         });
         #else
+        static const bool full_wave_batch0 = []() {
+            const char *env = getenv("HD_FULL_WAVE_BATCH0");
+            if (env && env[0]) return atoi(env) != 0;
+            return HD_A100X2_1TB_CACHE_PROFILE != 0;
+        }();
+        const long target_batch0 =
+            std::min((long)_max_batch0, (long)traits::l0_max_batch0_under(_num_buc_slimit));
         for (;;) {
             int bwc_num_ready = _bwc->num_ready();
-            if (mpi_sieve_active() || (_num_buc_slimit - bwc_num_ready > _min_batch0 && bwc_num_ready < 2 * _min_batch0) ||
-                (flag & flag_stuck)) break;
-            _buc_cv.wait_for(buc_lock, std::chrono::milliseconds(5000));
+            bool ready_to_launch = false;
+            if (mpi_sieve_active() || (flag & flag_stuck)) {
+                ready_to_launch = true;
+            } else if (full_wave_batch0 && target_batch0 >= 32) {
+                ready_to_launch = (_num_buc_slimit - bwc_num_ready >= target_batch0);
+            } else {
+                ready_to_launch = (_num_buc_slimit - bwc_num_ready > _min_batch0 &&
+                                   bwc_num_ready < 2 * _min_batch0);
+            }
+            if (ready_to_launch) break;
+            _buc_cv.wait_for(buc_lock, std::chrono::milliseconds(250));
         }
         #endif
         buc_lock.unlock();
@@ -2578,7 +2631,16 @@ int Bucketer_t::run() {
         gettimeofday(&batch_start, NULL);
         #endif
 
-        for (int i = 0; i < batch0; i++) buc_id[i] = _bwc->push_bucket();
+        batch_has_gpu_native = false;
+        batch_has_host_buckets = false;
+        for (int i = 0; i < batch0; i++) {
+            buc_id[i] = _bwc->push_bucket();
+            const bool is_gn = _bwc->bucket_is_gpu_write(buc_id[i]);
+            buc_is_gpu_native[i] = is_gn ? 1 : 0;
+            if (is_gn) batch_has_gpu_native = true;
+            else batch_has_host_buckets = true;
+        }
+        _buc_buf->set_batch_flags(batch_has_host_buckets);
         
         _buc_buf->center_prep(batch0, first_batch);
 
@@ -2699,6 +2761,8 @@ int Bucketer_t::run() {
     /// destroy runtime data
     mpi_sieve_set_pipeline_callbacks(nullptr, nullptr, nullptr);
     free(buc_id);
+    free(buc_is_gpu_native);
+    buc_is_gpu_native = NULL;
     free(ctr_record);
     delete buc_iter;
     pthread_spin_destroy(&score_stat_lock);
@@ -2770,14 +2834,185 @@ int Bucketer_t::_batch(int tid, int replace_th, int batch0, bool final_cleanup,
     uint64_t new_score_sum = 0;
     #endif
     
+    static_assert(Pool_hd_t::chunk_max_nvecs == 8192, "expected 8192-vector chunks");
+    static const bool double_buffer = []() {
+        const char *env = getenv("HD_BUC_DOUBLE_BUFFER");
+        return !env || atoi(env) != 0;
+    }();
+    constexpr int num_slots = buc_buffer_holder_t::num_slots;
+    chunk_t *slot_working_chunk[num_slots][taskChunks] = {};
+    int32_t slot_chunk_modified[num_slots][taskChunks] = {};
+    int slot_task_chunks[num_slots] = {};
+    int slot_task_vecs[num_slots] = {};
+
+    auto finish_slot = [&](int slot) {
+        const int task_chunks = slot_task_chunks[slot];
+        const int task_vecs = slot_task_vecs[slot];
+        chunk_t **working_chunk = slot_working_chunk[slot];
+        int32_t *chunk_modified = slot_chunk_modified[slot];
+
+        _buc_buf->sync_run(tid, slot);
+        int32_t working_chunk_size[taskChunks] = {};
+        bool all_full_chunks = (task_chunks > 0);
+        for (int i = 0; i < task_chunks; i++) {
+            working_chunk_size[i] = working_chunk[i]->size;
+            if (working_chunk_size[i] != chunk_max_nvecs) all_full_chunks = false;
+        }
+        random_interval_iter_t iiter(batch0);
+        int32_t host_bucket_order[BGJ_L0_MAX_BATCH0];
+        int32_t num_host_buckets = 0;
+
+        if (batch_has_gpu_native) {
+            memset(_buc_buf->h_gpu_write[tid], 0,
+                   batch0 * sizeof(bwc_gpu_write_desc_t));
+            for (int _i = 0; _i < batch0; _i++) {
+                int i = iiter.pop();
+                if (buc_is_gpu_native[i]) {
+                    int to_add, *entry;
+                    _buc_buf->out(tid, slot, i, &to_add, &entry);
+                    if (_buc_buf->gpu_native_reserve(tid, i, buc_id[i], to_add)) {
+                        if (_measure_stale) {
+                            for (int j = 0; j < to_add; j++) {
+                                int pos = entry[j] >> 1;
+                                int working_chunk_id = 0;
+                                if (all_full_chunks) {
+                                    working_chunk_id = pos >> 13;
+                                    pos &= 8191;
+                                } else {
+                                    while (working_chunk_id < task_chunks &&
+                                           pos >= working_chunk_size[working_chunk_id]) {
+                                        pos -= working_chunk_size[working_chunk_id++];
+                                    }
+                                }
+                                if (working_chunk_id < task_chunks) {
+                                    chunk_t *_src = working_chunk[working_chunk_id];
+                                    long gs = (long)_src->id *
+                                              Pool_hd_t::chunk_max_nvecs + pos;
+                                    if (gs >= 0 && gs < _stale_slot_capacity)
+                                        _stale_slot_batch[gs] = (uint8_t)_cur_batch;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                }
+                host_bucket_order[num_host_buckets++] = i;
+            }
+            // One descriptor upload and one kernel materialize all direct
+            // buckets for this task, overlapping CPU scatter for host buckets.
+            _buc_buf->gpu_native_begin(tid, slot);
+        } else {
+            for (int _i = 0; _i < batch0; _i++) {
+                host_bucket_order[num_host_buckets++] = iiter.pop();
+            }
+        }
+
+        if (num_host_buckets > 0) _buc_buf->ensure_host_entries(tid, slot);
+        for (int _i = 0; _i < num_host_buckets; _i++) {
+            int i = host_bucket_order[_i];
+            int to_add, *entry;
+            _buc_buf->out(tid, slot, i, &to_add, &entry);
+            while (to_add > 0) {
+                #if ENABLE_PROFILING
+                struct timeval fetch_start, fetch_end;
+                gettimeofday(&fetch_start, NULL);
+                #endif
+                chunk_t *_dst = _bwc->fetch_for_write(buc_id[i]);
+                #if ENABLE_PROFILING
+                gettimeofday(&fetch_end, NULL);
+                logger->ev_ld_stall_us += (fetch_end.tv_sec - fetch_start.tv_sec) * 1000000 + fetch_end.tv_usec - fetch_start.tv_usec;
+                #endif
+                if (!_dst) {
+                    lg_err("tid = %d, bucket %d(%d-th this batch) fetch_for_write failed, "
+                           "%d entries ignored", tid, buc_id[i], i, to_add);
+                    break;
+                }
+
+                const int to_move = to_add < chunk_max_nvecs - _dst->size ? to_add : chunk_max_nvecs - _dst->size;
+                int32_t *dst_norm = _dst->norm + _dst->size;
+                int8_t *dst_vec = _dst->vec + (size_t)_dst->size * CSD;
+                if (all_full_chunks && !_measure_stale && !_int4_buckets) {
+                    for (int j = 0; j < to_move; j++) {
+                        const uint32_t enc = (uint32_t)entry[to_add - 1 - j];
+                        const int flat_pos = (int)(enc >> 1);
+                        const int sign = (int)(enc & 1);
+                        const int working_chunk_id = flat_pos >> 13;
+                        const int pos = flat_pos & 8191;
+                        chunk_t *_src = working_chunk[working_chunk_id];
+                        dst_norm[j] = _src->norm[pos];
+                        traits::l0_sign_copy_epi8(dst_vec + (size_t)j * CSD, _src->vec + (size_t)pos * CSD, CSD, sign);
+                    }
+                } else {
+                    for (int j = 0; j < to_move; j++) {
+                        int pos = entry[to_add - 1 - j] >> 1;
+                        int sign = entry[to_add - 1 - j] & 1;
+                        if (pos >= task_vecs) lg_err("tid = %d, entry[%d] = %d of %d-th bucket out of range (%d)",
+                                                      tid, to_add - 1 - j, entry[to_add - 1 - j], i, task_vecs);
+                        int working_chunk_id = 0;
+                        if (all_full_chunks) {
+                            working_chunk_id = pos >> 13;
+                            pos &= 8191;
+                        } else {
+                            while (pos >= working_chunk_size[working_chunk_id]) {
+                                pos -= working_chunk_size[working_chunk_id];
+                                working_chunk_id++;
+                            }
+                        }
+                        chunk_t *_src = working_chunk[working_chunk_id];
+                        if (_measure_stale) {
+                            long gs = (long)_src->id * Pool_hd_t::chunk_max_nvecs + pos;
+                            if (gs >= 0 && gs < _stale_slot_capacity) _stale_slot_batch[gs] = (uint8_t)_cur_batch;
+                        }
+                        dst_norm[j] = _src->norm[pos];
+                        traits::l0_sign_copy_epi8(dst_vec + (size_t)j * CSD, _src->vec + (size_t)pos * CSD, CSD, sign);
+                        if (_int4_buckets) __int4_roundtrip(dst_vec + (size_t)j * CSD, CSD, _int4_buckets);
+                    }
+                }
+                to_add -= to_move;
+                _dst->size += to_move;
+                _bwc->write_done(_dst, buc_id[i]);
+            }
+        }
+
+        if (batch_has_gpu_native) _buc_buf->gpu_native_wait(tid, slot);
+        mpi_sieve_note_progress(task_chunks);
+        if (batch_has_gpu_native && _buc_buf->gpu_native_verify_enabled) {
+            for (int i = 0; i < batch0;
+                 i += _buc_buf->gpu_native_verify_stride)
+                _buc_buf->gpu_native_verify(tid, slot, i, working_chunk,
+                                            task_chunks,
+                                            working_chunk_size);
+        }
+
+        for (int i = 0; i < task_chunks; i++) {
+            if (chunk_modified[i] & 2) buc_iter->inserted(working_chunk[i]->id);
+            if (chunk_modified[i]) {
+                _pwc->release_sync(working_chunk[i]->id);
+                #if ENABLE_PROFILING
+                logger->ev_st_chunks++;
+                #endif
+            } else _pwc->release(working_chunk[i]->id);
+        }
+        slot_task_chunks[slot] = 0;
+        slot_task_vecs[slot] = 0;
+    };
+
+    int cur_slot = 0;
+    bool has_pending = false;
+    int pending_slot = 0;
+
     for (int batch_done = 0, tasks_done = 0;;) {
         int task_chunks = 0, task_vecs = 0, no_more_sol = 0;
-        chunk_t *working_chunk[taskChunks] = {};
-        int32_t chunk_modified[taskChunks] = {};
+        chunk_t **working_chunk = slot_working_chunk[cur_slot];
+        int32_t *chunk_modified = slot_chunk_modified[cur_slot];
+        for (int i = 0; i < (int)taskChunks; i++) {
+            working_chunk[i] = NULL;
+            chunk_modified[i] = 0;
+        }
         chunk_t *src = NULL, *dst = NULL;
         int32_t dst_pos = 0, dst_size_limit = 0;
         
-        while (task_chunks < taskChunks) {
+        while (task_chunks < (int)taskChunks) {
             if (!src && !no_more_sol) src = buc_iter->pop_sol(&no_more_sol); 
             if (!dst) { 
                 dst = buc_iter->pop(src ? 1 : 0, &dst_size_limit); 
@@ -2827,8 +3062,6 @@ int Bucketer_t::_batch(int tid, int replace_th, int batch0, bool final_cleanup,
                         long gs = (long)dst->id * Pool_hd_t::chunk_max_nvecs + dst_pos;
                         if (gs >= 0 && gs < _stale_slot_capacity) {
                             _stale_ow_t[tid]++;
-                            // bucketed in the immediately preceding batch => a
-                            // posting for this slot would still be in flight
                             if (_stale_slot_batch[gs] == (uint8_t)(_cur_batch - 1)) _stale_hits_t[tid]++;
                         }
                     }
@@ -2851,7 +3084,7 @@ int Bucketer_t::_batch(int tid, int replace_th, int batch0, bool final_cleanup,
             
             if (dst_pos >= dst_size_limit || !src) {
                 if (batch0) {
-                    _buc_buf->h2d(tid, dst);
+                    _buc_buf->h2d(tid, cur_slot, dst);
                     task_vecs += dst->size;
                     working_chunk[task_chunks++] = dst;
                 } else {
@@ -2882,121 +3115,31 @@ int Bucketer_t::_batch(int tid, int replace_th, int batch0, bool final_cleanup,
         if (src) buc_iter->rel_sol(src);
 
         if (batch0) {
-            _buc_buf->run(tid);
-            int32_t working_chunk_size[taskChunks] = {};
-            for (int i = 0; i < task_chunks; i++) working_chunk_size[i] = working_chunk[i]->size;
-            random_interval_iter_t iiter(batch0);
-            int32_t host_bucket_order[BGJ_L0_MAX_BATCH0];
-            int32_t num_host_buckets = 0;
-            if (_buc_buf->gpu_native)
-                memset(_buc_buf->h_gpu_write[tid], 0,
-                       batch0 * sizeof(bwc_gpu_write_desc_t));
-
-            for (int _i = 0; _i < batch0; _i++) {
-                int i = iiter.pop();
-                int to_add, *entry;
-                _buc_buf->out(tid, i, &to_add, &entry);
-                if (_buc_buf->gpu_native_reserve(tid, i, buc_id[i], to_add)) {
-                    // Keep the indexed-bucket staleness probe semantically
-                    // identical even when exact coordinates bypass the CPU.
-                    if (_measure_stale) {
-                        for (int j = 0; j < to_add; j++) {
-                            int pos = entry[j] >> 1;
-                            int working_chunk_id = 0;
-                            while (working_chunk_id < task_chunks &&
-                                   pos >= working_chunk_size[working_chunk_id]) {
-                                pos -= working_chunk_size[working_chunk_id++];
-                            }
-                            if (working_chunk_id < task_chunks) {
-                                chunk_t *_src = working_chunk[working_chunk_id];
-                                long gs = (long)_src->id *
-                                          Pool_hd_t::chunk_max_nvecs + pos;
-                                if (gs >= 0 && gs < _stale_slot_capacity)
-                                    _stale_slot_batch[gs] = (uint8_t)_cur_batch;
-                            }
-                        }
-                    }
-                    continue;
+            slot_task_chunks[cur_slot] = task_chunks;
+            slot_task_vecs[cur_slot] = task_vecs;
+            if (task_chunks > 0) {
+                _buc_buf->launch_run(tid, cur_slot);
+            }
+            if (double_buffer) {
+                if (has_pending) {
+                    finish_slot(pending_slot);
+                    has_pending = false;
                 }
-                host_bucket_order[num_host_buckets++] = i;
-            }
-
-            // One descriptor upload and one kernel materialize all direct
-            // buckets for this task.  Let it overlap CPU scatter for buckets
-            // that could not reserve their complete worst-case HBM capacity.
-            _buc_buf->gpu_native_begin(tid);
-
-            if (num_host_buckets > 0) _buc_buf->ensure_host_entries(tid);
-            for (int _i = 0; _i < num_host_buckets; _i++) {
-                int i = host_bucket_order[_i];
-                int to_add, *entry;
-                _buc_buf->out(tid, i, &to_add, &entry);
-                while (to_add > 0) {
-                    #if ENABLE_PROFILING
-                    struct timeval fetch_start, fetch_end;
-                    gettimeofday(&fetch_start, NULL);
-                    #endif
-                    chunk_t *_dst = _bwc->fetch_for_write(buc_id[i]);
-                    #if ENABLE_PROFILING
-                    gettimeofday(&fetch_end, NULL);
-                    logger->ev_ld_stall_us += (fetch_end.tv_sec - fetch_start.tv_sec) * 1000000 + fetch_end.tv_usec - fetch_start.tv_usec;
-                    #endif
-                    if (!_dst) {
-                        lg_err("tid = %d, bucket %d(%d-th this batch) fetch_for_write failed, "
-                               "%d entries ignored", tid, buc_id[i], i, to_add);
-                        break;
-                    }
-                    
-                    int to_move = to_add < chunk_max_nvecs - _dst->size ? to_add : chunk_max_nvecs - _dst->size;
-                    for (int j = 0; j < to_move; j++) {
-                        int pos = entry[to_add - 1 - j] >> 1;
-                        int sign = entry[to_add - 1 - j] & 1;
-                        if (pos >= task_vecs) lg_err("tid = %d, entry[%d] = %d of %d-th bucket out of range (%d)",
-                                                      tid, to_add - 1 - j, entry[to_add - 1 - j], i, task_vecs);
-                        int working_chunk_id = 0;
-                        /// @todo may be copy every thing to a large array could be better?
-                        while (pos >= working_chunk_size[working_chunk_id]) {
-                            pos -= working_chunk_size[working_chunk_id];
-                            working_chunk_id++;
-                        }
-                        chunk_t *_src = working_chunk[working_chunk_id];
-                        if (_measure_stale) {
-                            long gs = (long)_src->id * Pool_hd_t::chunk_max_nvecs + pos;
-                            if (gs >= 0 && gs < _stale_slot_capacity) _stale_slot_batch[gs] = (uint8_t)_cur_batch;
-                        }
-                        _dst->norm[_dst->size + j] = _src->norm[pos];
-                        traits::l0_sign_copy_epi8(_dst->vec + CSD * (_dst->size + j), _src->vec + CSD * pos, CSD, sign);
-                        if (_int4_buckets) __int4_roundtrip(_dst->vec + CSD * (_dst->size + j), CSD, _int4_buckets);
-                    }
-                    to_add -= to_move;
-                    _dst->size += to_move;
-                    _bwc->write_done(_dst, buc_id[i]);
+                if (task_chunks > 0) {
+                    has_pending = true;
+                    pending_slot = cur_slot;
+                    cur_slot ^= 1;
                 }
-            }
-
-            _buc_buf->gpu_native_wait(tid);
-            mpi_sieve_note_progress(task_chunks);
-            if (_buc_buf->gpu_native_verify_enabled) {
-                for (int i = 0; i < batch0;
-                     i += _buc_buf->gpu_native_verify_stride)
-                    _buc_buf->gpu_native_verify(tid, i, working_chunk,
-                                                task_chunks,
-                                                working_chunk_size);
-            }
-
-            for (int i = 0; i < task_chunks; i++) {
-                if (chunk_modified[i] & 2) buc_iter->inserted(working_chunk[i]->id);
-                if (chunk_modified[i]) {
-                    _pwc->release_sync(working_chunk[i]->id);
-                    #if ENABLE_PROFILING
-                    logger->ev_st_chunks++;
-                    #endif
-                } else _pwc->release(working_chunk[i]->id);
+            } else if (task_chunks > 0) {
+                finish_slot(cur_slot);
             }
         }
 
         if (batch_done || (batch0 == 0 && no_more_sol) ||
             (task_limit && ++tasks_done >= task_limit)) break;
+    }
+    if (batch0 && has_pending) {
+        finish_slot(pending_slot);
     }
 
     #if ENABLE_PROFILING
@@ -4094,7 +4237,7 @@ int red_buffer_holder_t::graph_done(int tid, int sid) {
 }
 #endif
 
-int red_buffer_holder_t::bgjs_h2d(int tid, chunk_t *chunk, int &used) {
+int red_buffer_holder_t::bgjs_h2d(int tid, chunk_t *chunk, int &used, bool sync_stream) {
     int buc_full = 0;
     int to_copy = chunk->size - used < traits::taskVecs - task_vecs[tid] ?
                   chunk->size - used : traits::taskVecs - task_vecs[tid];
@@ -4104,33 +4247,37 @@ int red_buffer_holder_t::bgjs_h2d(int tid, chunk_t *chunk, int &used) {
         buc_full = 1;
     }
     #if ENABLE_PROFILING
-    CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_sstart[tid], streams[tid]));
+    if (sync_stream || task_vecs[tid] == 0)
+        CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_sstart[tid], streams[tid]));
     #endif
     if (to_copy)
     CHECK_CUDA_ERR(cudaMemcpyAsync(d_upk[tid] + task_vecs[tid] * CSD, chunk->vec + used * CSD, 
                                    to_copy * CSD, cudaMemcpyHostToDevice, streams[tid]));
     #if ENABLE_PROFILING
-    CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_sstop[tid], streams[tid]));
+    if (sync_stream)
+        CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_sstop[tid], streams[tid]));
     #endif
     if (to_copy) memcpy(h_norm[tid] + task_vecs[tid], chunk->norm + used, to_copy * sizeof(int32_t));
     task_vecs[tid] += to_copy;
     used = buc_full ? -1 : used + to_copy;
 
-    CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
-    #if ENABLE_PROFILING
-    {
-        float tt;
-        CHECK_CUDA_ERR(cudaEventElapsedTime(&tt, logger->h2d_sstart[tid], logger->h2d_sstop[tid]));
-        logger->ev_h2d_us += 1000.f * tt;
+    if (sync_stream) {
+        CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
+        #if ENABLE_PROFILING
+        {
+            float tt;
+            CHECK_CUDA_ERR(cudaEventElapsedTime(&tt, logger->h2d_sstart[tid], logger->h2d_sstop[tid]));
+            logger->ev_h2d_us += 1000.f * tt;
+        }
+        #endif
     }
-    #endif
 
     return to_copy;
 }
 
 int red_buffer_holder_t::bgjs_d2d(int tid, const int8_t *d_src_vec,
                                   const int32_t *d_src_norm, int size,
-                                  int &used) {
+                                  int &used, bool sync_stream) {
     int buc_full = 0;
     int to_copy = size - used < traits::taskVecs - task_vecs[tid] ?
                   size - used : traits::taskVecs - task_vecs[tid];
@@ -4151,13 +4298,13 @@ int red_buffer_holder_t::bgjs_d2d(int tid, const int8_t *d_src_vec,
     }
     task_vecs[tid] += to_copy;
     used = buc_full ? -1 : used + to_copy;
-    CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
+    if (sync_stream) CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
     return to_copy;
 }
 
-int red_buffer_holder_t::bgjs_upk(int tid, bool norm_on_device) {
+int red_buffer_holder_t::bgjs_upk(int tid, bool norm_on_device, bool h2d_started) {
     #if ENABLE_PROFILING
-    CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_sstart[tid], streams[tid]));
+    if (!h2d_started) CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_sstart[tid], streams[tid]));
     #endif
     if (!norm_on_device)
         CHECK_CUDA_ERR(cudaMemcpyAsync(d_norm[tid] + buc_vecs[tid], h_norm[tid], task_vecs[tid] * 4,
@@ -4356,9 +4503,9 @@ int red_buffer_holder_t::bgj2_ctr(int tid, int8_t *ctr0) {
     return 0;
 }
 
-int red_buffer_holder_t::bgjm_upk(int tid, bool norm_on_device) {
+int red_buffer_holder_t::bgjm_upk(int tid, bool norm_on_device, bool h2d_started) {
     #if ENABLE_PROFILING
-    CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_sstart[tid], streams[tid]));
+    if (!h2d_started) CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_sstart[tid], streams[tid]));
     #endif
     if (!norm_on_device)
         CHECK_CUDA_ERR(cudaMemcpyAsync(d_norm[tid] + buc_vecs[tid], h_norm[tid], task_vecs[tid] * 4,
@@ -4367,7 +4514,7 @@ int red_buffer_holder_t::bgjm_upk(int tid, bool norm_on_device) {
     CHECK_CUDA_ERR(cudaEventRecord(logger->h2d_sstop[tid], streams[tid]));
     #endif
     CHECK_CUDA_ERR(cudaMemcpyAsync(d_n[tid], &task_vecs[tid], sizeof(int), cudaMemcpyHostToDevice, streams[tid]));
-    bk1_kernel<<<buc_traits_t::kernelBlocks, buc_traits_t::blockThreads, buc_traits_t::l1_shmem, streams[tid]>>>(
+    bk1_kernel<<<buc_traits_t::runtime_kernel_blocks(), buc_traits_t::blockThreads, buc_traits_t::l1_shmem, streams[tid]>>>(
         (uint32_t *)d_bk1[tid], bk1_max_size, d_vec16[tid] + CSD16 * buc_vecs[tid], d_norm[tid] + buc_vecs[tid], 
                     d_ct1[tid], 0, d_upk[tid], d_n[tid], alpha1, CSD, bk1_gbuc_freq, buc_vecs[tid]
     );
@@ -4452,7 +4599,7 @@ int red_buffer_holder_t::bgj3_run(int tid, int sid, int b) {
     #if ENABLE_PROFILING
     CHECK_CUDA_ERR(cudaEventRecord(logger->bk2_start[id], sstreams[id]));
     #endif
-    bk2_kernel<<<buc_traits_t::kernelBlocks, buc_traits_t::blockThreads, buc_traits_t::l2_shmem, sstreams[id]>>>(
+    bk2_kernel<<<buc_traits_t::runtime_kernel_blocks(), buc_traits_t::blockThreads, buc_traits_t::l2_shmem, sstreams[id]>>>(
         (uint32_t *)d_bk2[id], bk2_max_size, d_vec16[tid], NULL, d_ct2[id], bk1_max_size, 
         (const int8_t *)(d_bk1[tid] + batch1 + bk1_max_size * 2 * b), d_bk1[tid] + b, alpha2, CSD, bk2_gbuc_freq, 0
     );
@@ -4649,7 +4796,7 @@ int red_buffer_holder_t::bgjl_buc_run(int tid, int sid) {
     CHECK_CUDA_ERR(cudaEventRecord(logger->bk1_start[id], sstreams[id]));
     #endif
     CHECK_CUDA_ERR(cudaMemcpyAsync(d_n[id], &task_vecs[id], sizeof(int), cudaMemcpyHostToDevice, sstreams[id]));
-    bk1_kernel<<<buc_traits_t::kernelBlocks, buc_traits_t::blockThreads, buc_traits_t::l1_shmem, sstreams[id]>>>(
+    bk1_kernel<<<buc_traits_t::runtime_kernel_blocks(), buc_traits_t::blockThreads, buc_traits_t::l1_shmem, sstreams[id]>>>(
         (uint32_t *)d_bk1[id], l1_out_max_size, data[id], d_norm[id], d_ct1[id], 0, d_upk[id], d_n[id], alpha1, CSD, bk1_gbuc_freq, 0
     );
     CHECK_LAST_ERR;
@@ -4792,7 +4939,7 @@ int red_buffer_holder_t::bgjl_upk(int tid, int sid, int ind_bias) {
     CHECK_CUDA_ERR(cudaMemcpyAsync(d_vec16[id] + ind_bias * CSD16, hv_ptr, task_vecs[id] * CSD16, cudaMemcpyHostToDevice, sstreams[id]));
     #else
     CHECK_CUDA_ERR(cudaMemcpyAsync(d_n[id], &task_vecs[id], sizeof(int), cudaMemcpyHostToDevice, sstreams[id]));
-    bk2_kernel<<<buc_traits_t::kernelBlocks, buc_traits_t::blockThreads, buc_traits_t::l1_shmem, sstreams[id]>>>(
+    bk2_kernel<<<buc_traits_t::runtime_kernel_blocks(), buc_traits_t::blockThreads, buc_traits_t::l1_shmem, sstreams[id]>>>(
         (uint32_t *)d_bk2[id], bk2_max_size, d_vec16[id] + ind_bias * CSD16, d_norm[id], d_ct2[id], 0, d_upk[id], d_n[id], alpha2, CSD, bk2_gbuc_freq, ind_bias
     );
     #endif
@@ -4939,7 +5086,7 @@ int red_buffer_holder_t::bgj4_run(int tid, int sid) {
             d_ct3[id], d_vec16[id], d_bk2[id] + batch2 + bk2_max_size * 2 * i, d_bk2[id] + i, 
             bk2_max_size, reducer->center_norm, state[id], CSD, CSD16, batch3
         );
-        bk3_kernel<<<buc_traits_t::kernelBlocks, buc_traits_t::blockThreads, buc_traits_t::l2_shmem, sstreams[id]>>>(
+        bk3_kernel<<<buc_traits_t::runtime_kernel_blocks(), buc_traits_t::blockThreads, buc_traits_t::l2_shmem, sstreams[id]>>>(
             (uint32_t *)d_bk3[id], bk3_max_size, d_vec16[id], NULL, d_ct3[id], bk2_max_size, 
             (const int8_t *)(d_bk2[id] + batch2 + bk2_max_size * 2 * i), d_bk2[id] + i, alpha3, CSD, bk3_gbuc_freq, 0
         );
@@ -4974,7 +5121,7 @@ int red_buffer_holder_t::bgj4_run(int tid, int sid) {
         #if ENABLE_PROFILING && BGJL_HOST_UPK
         if (l == 0) CHECK_CUDA_ERR(cudaEventRecord(logger->bk2_start[id], sstreams[id]));
         #endif
-        rep_kernel<<<buc_traits_t::kernelBlocks, buc_traits_t::blockThreads, buc_traits_t::l2_shmem, sstreams[id]>>>(
+        rep_kernel<<<buc_traits_t::runtime_kernel_blocks(), buc_traits_t::blockThreads, buc_traits_t::l2_shmem, sstreams[id]>>>(
             (uint32_t *)d_bk2[id], bk2_max_size, d_vec16[id], NULL, d_ct2[id], bk1_max_size, 
             (const int8_t *)(repeat_buf[id]), repeat_buf_size[id], alpha2, CSD, bk2_gbuc_freq, 0
         );
@@ -4987,7 +5134,7 @@ int red_buffer_holder_t::bgj4_run(int tid, int sid) {
                 d_ct3[id], d_vec16[id], d_bk2[id] + batch2 + bk2_max_size * 2 * i, d_bk2[id] + i, 
                 bk2_max_size, reducer->center_norm, state[id], CSD, CSD16, batch3
             );
-            bk3_kernel<<<buc_traits_t::kernelBlocks, buc_traits_t::blockThreads, buc_traits_t::l2_shmem, sstreams[id]>>>(
+            bk3_kernel<<<buc_traits_t::runtime_kernel_blocks(), buc_traits_t::blockThreads, buc_traits_t::l2_shmem, sstreams[id]>>>(
                 (uint32_t *)d_bk3[id], bk3_max_size, d_vec16[id], NULL, d_ct3[id], bk2_max_size, 
                 (const int8_t *)(d_bk2[id] + batch2 + bk2_max_size * 2 * i), d_bk2[id] + i, alpha3, CSD, bk3_gbuc_freq, 0
             );
@@ -5824,22 +5971,27 @@ int Reducer_t::_ld_sbuc(int tid, int bucket_id) {
     // consumed/normalized further; read-only on curr_chunk->vec.
     if (_measure_int4 && curr_chunk && (bucket_id % 97) == 0) __int4_probe(this, curr_chunk, _pool->CSD);
     int used = 0;
+    std::vector<chunk_t *> pending_release;
+    pending_release.reserve(16);
     for (;;) {
         int task_vecs = 0;
         int no_more_chunks_in_buc = 0;
+        bool h2d_started = false;
         while (task_vecs < traits::taskVecs) {
             if (!curr_chunk) { no_more_chunks_in_buc = 1; break; }
             // BWC chunks are append-only compact vec+norm arrays, so they are
             // already dense and have no score/u fields to normalize.
-            task_vecs += _red_buf->bgjs_h2d(tid, curr_chunk, used);
+            h2d_started = true;
+            task_vecs += _red_buf->bgjs_h2d(tid, curr_chunk, used, false);
             if (used == -1) {
                 // lg_warn("bucket %d size exceeds buc_max_size(%d), truncated", bucket_id, _red_buf->buc_max_size);
-                _bwc->read_done(curr_chunk, bucket_id);
+                pending_release.push_back(curr_chunk);
+                curr_chunk = NULL;
                 no_more_chunks_in_buc = 1;
                 break;
             }
             if (used == curr_chunk->size) {
-                _bwc->read_done(curr_chunk, bucket_id);
+                pending_release.push_back(curr_chunk);
                 #if ENABLE_PROFILING
                 gettimeofday(&fetch_start, NULL);
                 #endif
@@ -5853,12 +6005,18 @@ int Reducer_t::_ld_sbuc(int tid, int bucket_id) {
             }
         }
 
-        if (_strategy == strategy_bgj1) {
-            _red_buf->bgjs_upk(tid);
+        if (task_vecs > 0) {
+            if (_strategy == strategy_bgj1) {
+                _red_buf->bgjs_upk(tid, false, h2d_started);
+            }
+            if (_strategy == strategy_bgj2 || _strategy == strategy_bgj3) {
+                _red_buf->bgjm_upk(tid, false, h2d_started);
+            }
         }
-        if (_strategy == strategy_bgj2 || _strategy == strategy_bgj3) {
-            _red_buf->bgjm_upk(tid);
+        for (chunk_t *done_chunk : pending_release) {
+            _bwc->read_done(done_chunk, bucket_id);
         }
+        pending_release.clear();
 
         if (no_more_chunks_in_buc) break;
     }
@@ -5906,6 +6064,8 @@ int Reducer_t::_ld_hbm_sbuc(int tid, int bucket_id) {
     if (have_chunk) logger->ev_ld_chunks++;
     #endif
     int used = 0;
+    std::vector<int> pending_slots;
+    pending_slots.reserve(16);
     for (;;) {
         int task_vecs = 0;
         int no_more_chunks_in_buc = 0;
@@ -5915,15 +6075,15 @@ int Reducer_t::_ld_hbm_sbuc(int tid, int bucket_id) {
                 break;
             }
             task_vecs += _red_buf->bgjs_d2d(tid, d_src_vec, d_src_norm,
-                                             chunk_size, used);
+                                             chunk_size, used, false);
             if (used == -1) {
-                _bwc->hbm_read_done(device_ptr, slot_id);
+                pending_slots.push_back(slot_id);
                 have_chunk = false;
                 no_more_chunks_in_buc = 1;
                 break;
             }
             if (used == chunk_size) {
-                _bwc->hbm_read_done(device_ptr, slot_id);
+                pending_slots.push_back(slot_id);
                 have_chunk = _bwc->fetch_hbm_for_read(bucket_id, device_ptr,
                                                        &chunk_size, &d_src_norm,
                                                        &d_src_vec, &slot_id);
@@ -5934,9 +6094,15 @@ int Reducer_t::_ld_hbm_sbuc(int tid, int bucket_id) {
             }
         }
 
-        if (_strategy == strategy_bgj1) _red_buf->bgjs_upk(tid, true);
-        if (_strategy == strategy_bgj2 || _strategy == strategy_bgj3)
-            _red_buf->bgjm_upk(tid, true);
+        if (task_vecs > 0) {
+            if (_strategy == strategy_bgj1) _red_buf->bgjs_upk(tid, true, false);
+            if (_strategy == strategy_bgj2 || _strategy == strategy_bgj3)
+                _red_buf->bgjm_upk(tid, true, false);
+        }
+        for (int done_slot : pending_slots) {
+            _bwc->hbm_read_done(device_ptr, done_slot);
+        }
+        pending_slots.clear();
         if (no_more_chunks_in_buc) break;
     }
 

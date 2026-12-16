@@ -144,7 +144,7 @@ struct hw {
 #define HD_A100X2_PWC_GB                520
 #endif
 #ifndef HD_A100X2_BWC_GB
-#define HD_A100X2_BWC_GB                224
+#define HD_A100X2_BWC_GB                280
 #endif
 #ifndef HD_A100X2_SWC_GB
 #define HD_A100X2_SWC_GB                48
@@ -224,7 +224,7 @@ struct hw {
 #elif HD_A100X4_500G_CACHE_PROFILE
 #define RED_GRAM_SLIMIT                 (48ULL << 30)
 #elif HD_A100X2_1TB_CACHE_PROFILE
-#define RED_GRAM_SLIMIT                 (24ULL << 30)
+#define RED_GRAM_SLIMIT                 (28ULL << 30)
 #else
 #define RED_GRAM_SLIMIT                 (22ULL << 30)
 #endif
@@ -237,7 +237,7 @@ struct hw {
 #define BGJ4_RED_DEFAULT_NUM_THREADS    2
 #elif HD_A100X2_1TB_CACHE_PROFILE
 #define BGJ1_RED_DEFAULT_NUM_THREADS    12
-#define BGJ2_RED_DEFAULT_NUM_THREADS    8
+#define BGJ2_RED_DEFAULT_NUM_THREADS    10
 #define BGJ3_RED_DEFAULT_NUM_THREADS    8
 #define BGJ3L_RED_DEFAULT_NUM_THREADS   4
 #define BGJ4_RED_DEFAULT_NUM_THREADS    2

@@ -26,25 +26,31 @@ RUN_NAME="$2"
 shift 2
 
 # Tuned 2x A100-PCIE-40GB (108 SMs, 39.5 GiB HBM2e, PCIe Gen3 x16) + 1 TiB RAM defaults.
-# Note: PCIe P2P is disabled by default (hardware integrity self-test also guards opt-in P2P);
-# GPU-native BWC uses the 1-sync async 2-GPU host-bounce fast path + 224 GiB host-RAM BWC.
-export HD_GPU_NATIVE_BWC="${HD_GPU_NATIVE_BWC:-1}"
+# Note: PCIe P2P is disabled by default (hardware integrity self-test also guards opt-in P2P).
+# Benchmarks at CSD 143/144 show raw 520/280/48 GiB host-RAM caches + double-buffered bucketer
+# + full-wave batch0=128 + 10 BGJ2 reducers (5/GPU) with HD_HBM_BWC_GB=0 sustains 14.0+ GB/s
+# bucketer H2D (93% of PCIe Gen3 peak), eliminates finalize stall, and keeps ~14-17 GiB HBM free/GPU.
+export HD_GPU_NATIVE_BWC="${HD_GPU_NATIVE_BWC:-0}"
 export HD_GPU_NATIVE_BWC_P2P="${HD_GPU_NATIVE_BWC_P2P:-0}"
 export HD_GPU_NATIVE_BWC_DIRECT_STORES="${HD_GPU_NATIVE_BWC_DIRECT_STORES:-0}"
 export HD_GPU_NATIVE_BWC_BOUNCE_MB="${HD_GPU_NATIVE_BWC_BOUNCE_MB:-32}"
-export HD_HBM_BWC_GB="${HD_HBM_BWC_GB:-18.5}"
+export HD_HBM_BWC_GB="${HD_HBM_BWC_GB:-0}"
 export HD_HBM_BWC_RESERVE_GB="${HD_HBM_BWC_RESERVE_GB:-20}"
 export HD_HBM_BWC_MIN_CSD="${HD_HBM_BWC_MIN_CSD:-80}"
+export HD_HBM_BWC_STAGE_HOST="${HD_HBM_BWC_STAGE_HOST:-0}"
 export HD_BWC_LAZY_SYNC="${HD_BWC_LAZY_SYNC:-1}"
-export HD_BWC_CACHE_GB="${HD_BWC_CACHE_GB:-224}"
-export HD_BWC_SSD_GB="${HD_BWC_SSD_GB:-224}"
+export HD_BWC_CACHE_GB="${HD_BWC_CACHE_GB:-280}"
+export HD_BWC_SSD_GB="${HD_BWC_SSD_GB:-280}"
 export HD_BWC_FINALIZE_THREADS="${HD_BWC_FINALIZE_THREADS:-8}"
 export HD_HBM_PWC_GB="${HD_HBM_PWC_GB:-0}"
 export HD_HBM_PWC_WRITEBACK="${HD_HBM_PWC_WRITEBACK:-0}"
 export HD_RELEASE_POOL_STAGING="${HD_RELEASE_POOL_STAGING:-1}"
-export HD_BGJ2_REDUCER_THREADS="${HD_BGJ2_REDUCER_THREADS:-8}"
+export HD_BGJ2_REDUCER_THREADS="${HD_BGJ2_REDUCER_THREADS:-10}"
 export HD_BUCKET_THREADS="${HD_BUCKET_THREADS:-12}"
-export HD_POOL_THREADS="${HD_POOL_THREADS:-8}"
+export HD_FULL_WAVE_BATCH0="${HD_FULL_WAVE_BATCH0:-1}"
+export HD_BUC_DOUBLE_BUFFER="${HD_BUC_DOUBLE_BUFFER:-1}"
+export HD_BUC_KERNEL_BLOCKS="${HD_BUC_KERNEL_BLOCKS:-104}"
+export HD_POOL_THREADS="${HD_POOL_THREADS:-12}"
 export HD_NUMA_PIN_REDUCER="${HD_NUMA_PIN_REDUCER:-0}"
 export HD_LAZY_SYNC="${HD_LAZY_SYNC:-1}"
 export HD_PWC_NO_GROW="${HD_PWC_NO_GROW:-1}"

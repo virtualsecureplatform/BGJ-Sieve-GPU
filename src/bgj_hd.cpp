@@ -410,7 +410,11 @@ template <class logger_t> void bwc_manager_tmpl<logger_t>::report_gpu_native() {
 
 template <class logger_t> bool bwc_manager_tmpl<logger_t>::__stage_bucket_to_hbm(
         int32_t bucket_id) {
-    if (!_hbm_enabled || !this->_lazy_sync || _bucket[bucket_id].num_chunks <= 0)
+    static const bool stage_host_enabled = []() {
+        const char *env = getenv("HD_HBM_BWC_STAGE_HOST");
+        return !env || atoi(env) != 0;
+    }();
+    if (!stage_host_enabled || !_hbm_enabled || !this->_lazy_sync || _bucket[bucket_id].num_chunks <= 0)
         return false;
 
     const int32_t num_chunks = _bucket[bucket_id].num_chunks;
@@ -486,6 +490,14 @@ template <class logger_t> bool bwc_manager_tmpl<logger_t>::__stage_bucket_to_hbm
 template <class logger_t> bool bwc_manager_tmpl<logger_t>::bucket_in_hbm(long bucket_id) {
     pthread_spin_lock(&_bucket_lock[bucket_id % bwc_bucket_locks]);
     bool ret = (_bucket[bucket_id].status & l0_bucket_t::_bk_hbm) != 0;
+    pthread_spin_unlock(&_bucket_lock[bucket_id % bwc_bucket_locks]);
+    return ret;
+}
+
+template <class logger_t> bool bwc_manager_tmpl<logger_t>::bucket_is_gpu_write(long bucket_id) {
+    if (bucket_id < 0 || bucket_id >= _num_buckets) return false;
+    pthread_spin_lock(&_bucket_lock[bucket_id % bwc_bucket_locks]);
+    bool ret = (_bucket[bucket_id].status & l0_bucket_t::_bk_gpu_write) != 0;
     pthread_spin_unlock(&_bucket_lock[bucket_id % bwc_bucket_locks]);
     return ret;
 }
@@ -882,7 +894,12 @@ template <class logger_t> void bwc_manager_tmpl<logger_t>::bucket_finalize(long 
         if (!(bucket.status & l0_bucket_t::_bk_ready)) bucket_finalize(bucket_id);
     } else if (_bucket[bucket_id].status & l0_bucket_t::_bk_writing) {
         for (;;) {
-            if (_bucket[bucket_id].writing_chunk == (chunk_t *) -1) continue;
+            if (_bucket[bucket_id].writing_chunk == (chunk_t *) -1) {
+#if defined(__x86_64__)
+            __builtin_ia32_pause();
+#endif
+            continue;
+        }
 
             pthread_spin_lock(&_bucket_lock[bucket_id % bwc_bucket_locks]);
             chunk_t *tmp = *writing_chunk_ptr_vol;
@@ -973,7 +990,12 @@ template <class logger_t> chunk_t *bwc_manager_tmpl<logger_t>::fetch_for_write(l
 
         asm volatile("" ::: "memory");
 
-        if (_bucket[bucket_id].writing_chunk == (chunk_t *) -1) continue;
+        if (_bucket[bucket_id].writing_chunk == (chunk_t *) -1) {
+#if defined(__x86_64__)
+            __builtin_ia32_pause();
+#endif
+            continue;
+        }
 
         if (_bucket[bucket_id].writing_chunk == NULL) {
             pthread_spin_lock(&_bucket_lock[bucket_id % bwc_bucket_locks]);

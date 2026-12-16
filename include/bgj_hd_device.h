@@ -6,6 +6,9 @@
 #include "pool_hd.h"
 
 #include <cuda_runtime.h>
+#if defined(__x86_64__) && !defined(__CUDA_ARCH__)
+#include <immintrin.h>
+#endif
 
 template <int32_t layer, int32_t batchsize, int32_t CSD16>
 __global__ void _bucket_kernel(uint32_t *__restrict__ out, int out_max_size, int8_t *__restrict__ vec_pad16,
@@ -84,9 +87,34 @@ struct buc_traits_t {
     static int32_t l0_max_batch0_under(long lim);
     static int32_t l0_replace_threshold(Pool_hd_t *p, long sol_nvecs, double _improve_ratio);
     static int32_t num_threads(int CSD, int ESD, double alpha0, int max_batch0);
-    static inline void l0_sign_copy_epi8(int8_t *dst, int8_t *src, int CSD, int sign) {
-        memcpy(dst, src, CSD);
-        if (sign) for (int i = 0; i < CSD; i++) dst[i] = -dst[i];
+    static inline void l0_sign_copy_epi8(int8_t *dst, const int8_t *src, int CSD, int sign) {
+        if (!sign) {
+            memcpy(dst, src, CSD);
+            return;
+        }
+        int i = 0;
+#if defined(__AVX512BW__) && !defined(__CUDA_ARCH__)
+        const __m512i z512 = _mm512_setzero_si512();
+        for (; i + 64 <= CSD; i += 64) {
+            __m512i v = _mm512_loadu_si512((const void *)(src + i));
+            _mm512_storeu_si512((void *)(dst + i), _mm512_sub_epi8(z512, v));
+        }
+#endif
+#if defined(__AVX2__) && !defined(__CUDA_ARCH__)
+        const __m256i z256 = _mm256_setzero_si256();
+        for (; i + 32 <= CSD; i += 32) {
+            __m256i v = _mm256_loadu_si256((const __m256i *)(src + i));
+            _mm256_storeu_si256((__m256i *)(dst + i), _mm256_sub_epi8(z256, v));
+        }
+#endif
+#if defined(__SSE2__) && !defined(__CUDA_ARCH__)
+        const __m128i z128 = _mm_setzero_si128();
+        for (; i + 16 <= CSD; i += 16) {
+            __m128i v = _mm_loadu_si128((const __m128i *)(src + i));
+            _mm_storeu_si128((__m128i *)(dst + i), _mm_sub_epi8(z128, v));
+        }
+#endif
+        for (; i < CSD; i++) dst[i] = (int8_t)(-(int8_t)src[i]);
     }
     static l0_buc_kernel_t kernel_chooser(int batch0, int CSD16);
 
@@ -95,10 +123,21 @@ struct buc_traits_t {
 #if HD_H200X2_256G_CACHE_PROFILE
     static constexpr unsigned int kernelBlocks  = 64;
 #elif HD_A100X2_1TB_CACHE_PROFILE
-    static constexpr unsigned int kernelBlocks  = 54;
+    static constexpr unsigned int kernelBlocks  = 104;
 #else
     static constexpr unsigned int kernelBlocks  = 32;
 #endif
+    static inline unsigned int runtime_kernel_blocks() {
+        static const unsigned int blocks = []() -> unsigned int {
+            const char *env = getenv("HD_BUC_KERNEL_BLOCKS");
+            if (env && env[0]) {
+                long v = atol(env);
+                if (v >= 8 && v <= 512) return (unsigned int)v;
+            }
+            return kernelBlocks;
+        }();
+        return blocks;
+    }
     static constexpr unsigned int ldWarps       = 8;
     static constexpr unsigned int blockWarps    = 8;
     static constexpr unsigned int blockThreads  = blockWarps * 32;
@@ -215,13 +254,14 @@ struct buc_logger_t : public generic_logger_t {
     std::atomic<uint64_t>       ev_batch_num;
     std::atomic<uint64_t>       ev_batch_us;
 
-    int h2d_count[BUC_MAX_NUM_THREADS] = {};
-    cudaEvent_t h2d_start[BUC_MAX_NUM_THREADS][buc_traits_t::taskChunks];
-    cudaEvent_t h2d_stop[BUC_MAX_NUM_THREADS][buc_traits_t::taskChunks];
-    cudaEvent_t d2h_start[BUC_MAX_NUM_THREADS];
-    cudaEvent_t d2h_stop[BUC_MAX_NUM_THREADS];
-    cudaEvent_t h2d_norm_start[BUC_MAX_NUM_THREADS];
-    cudaEvent_t kernel_start[BUC_MAX_NUM_THREADS];
+    static constexpr int max_slots = BUC_MAX_NUM_THREADS * 2;
+    int h2d_count[max_slots] = {};
+    cudaEvent_t h2d_start[max_slots][buc_traits_t::taskChunks];
+    cudaEvent_t h2d_stop[max_slots][buc_traits_t::taskChunks];
+    cudaEvent_t d2h_start[max_slots];
+    cudaEvent_t d2h_stop[max_slots];
+    cudaEvent_t h2d_norm_start[max_slots];
+    cudaEvent_t kernel_start[max_slots];
 
     int num_threads, num_devices, chunk_nbytes, CSD16;
     Bucketer_t *bucketer = NULL;
@@ -348,19 +388,24 @@ struct buc_buffer_holder_t {
 
     buc_buffer_holder_t(Bucketer_t *bucketer);
 
+    static constexpr int num_slots = 2;
+
     ~buc_buffer_holder_t();
 
     int device_init(int tid);
     int device_done(int tid);
     int center_prep(int batch0, int &first_batch);
-    int h2d(int tid, chunk_t *chunk);
-    int run(int tid);
-    int out(int tid, int bid, int *num, int **entry);
-    void ensure_host_entries(int tid);
+    void set_batch_flags(bool has_host_buckets) { batch_has_host_buckets = has_host_buckets; }
+    int h2d(int tid, int slot, chunk_t *chunk);
+    int launch_run(int tid, int slot);
+    int sync_run(int tid, int slot);
+    int run(int tid, int slot = 0);
+    int out(int tid, int slot, int bid, int *num, int **entry);
+    void ensure_host_entries(int tid, int slot);
     bool gpu_native_reserve(int tid, int bid, int bucket_id, int entry_size);
-    int gpu_native_begin(int tid);
-    int gpu_native_wait(int tid);
-    int gpu_native_verify(int tid, int bid, chunk_t **working_chunk,
+    int gpu_native_begin(int tid, int slot);
+    int gpu_native_wait(int tid, int slot);
+    int gpu_native_verify(int tid, int slot, int bid, chunk_t **working_chunk,
                           int task_chunks, const int32_t *working_chunk_size);
 
     #if ENABLE_PROFILING
@@ -390,7 +435,8 @@ struct buc_buffer_holder_t {
 
     bool gpu_native = false;
     bool gpu_native_verify_enabled = false;
-    bool h_out_entries_ready[BUC_MAX_NUM_THREADS] = {};
+    bool batch_has_host_buckets = true;
+    bool h_out_entries_ready[BUC_MAX_NUM_THREADS * num_slots] = {};
     int gpu_native_verify_stride = 1;
     bwc_gpu_write_desc_t **h_gpu_write = NULL, **d_gpu_write = NULL;
     int32_t **d_gpu_write_norm = NULL;
@@ -432,11 +478,11 @@ struct red_buffer_holder_t {
     int bgjm_out(int tid, int sid, int *size, int8_t **h_vec, int32_t **h_norm, uint16_t **h_score, uint64_t **h_u);
     int bgjs_out(int tid, int *size, int8_t **h_vec, int32_t **h_norm,
                  uint16_t **h_score, uint64_t **h_u, bool use_uid_dedup);
-    int bgjs_h2d(int tid, chunk_t *chunk, int &used);
+    int bgjs_h2d(int tid, chunk_t *chunk, int &used, bool sync_stream = true);
     int bgjs_d2d(int tid, const int8_t *d_vec, const int32_t *d_src_norm,
-                 int size, int &used);
-    int bgjs_upk(int tid, bool norm_on_device = false);
-    int bgjm_upk(int tid, bool norm_on_device = false);
+                 int size, int &used, bool sync_stream = true);
+    int bgjs_upk(int tid, bool norm_on_device = false, bool h2d_started = false);
+    int bgjm_upk(int tid, bool norm_on_device = false, bool h2d_started = false);
 
     int bgj1_run(int tid);
     int bgj2_run(int tid);
@@ -637,6 +683,9 @@ struct Bucketer_t {
     /// runtime data
     volatile int32_t flag;
     int32_t *buc_id;
+    uint8_t *buc_is_gpu_native = NULL;
+    bool batch_has_gpu_native = false;
+    bool batch_has_host_buckets = true;
     buc_iterator_t *buc_iter;
     pthread_spinlock_t score_stat_lock;
     int8_t *ctr_record = NULL;

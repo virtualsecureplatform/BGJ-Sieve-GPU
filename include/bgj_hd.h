@@ -55,7 +55,11 @@ struct bwc_manager_tmpl : private pwc_manager_tmpl<logger_t> {
     static constexpr long bwc_default_max_cached_chunks = BWC_DEFAULT_MAX_CACHED_CHUNKS;
     static constexpr long bwc_max_parallel_sync_chunks = BWC_MAX_PARALLEL_SYNC_CHUNKS;
     static constexpr long bwc_max_buckets = BWC_MAX_BUCKETS;
+#if HD_A100X2_1TB_CACHE_PROFILE
+    static constexpr long bwc_auto_prefetch_for_write = 128;
+#else
     static constexpr long bwc_auto_prefetch_for_write = 64;
+#endif
     static constexpr long bwc_auto_prefetch_for_read = 8;
     static constexpr long bwc_auto_prefetch_for_read_depth = 64;
     static constexpr long bwc_bucket_locks = 256;
@@ -122,6 +126,7 @@ struct bwc_manager_tmpl : private pwc_manager_tmpl<logger_t> {
                                   bwc_gpu_write_desc_t *desc);
     void report_gpu_native();
     bool bucket_in_hbm(long bucket_id);
+    bool bucket_is_gpu_write(long bucket_id);
     bool fetch_hbm_for_read(long bucket_id, int device_ptr, int *size,
                             const int32_t **d_norm, const int8_t **d_vec,
                             int *slot_id);
