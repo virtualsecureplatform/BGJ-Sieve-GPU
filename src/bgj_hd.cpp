@@ -149,7 +149,7 @@ template <class logger_t> void bwc_manager_tmpl<logger_t>::configure_hbm_cache(b
     if (requested_gb <= 0.0 || hw::gpu_num <= 0) return;
 
     const size_t gib = 1ULL << 30;
-    const size_t reserve_nbytes = 24ULL * gib;
+    const size_t reserve_nbytes = 16ULL * gib;
     const size_t raw_slot_nbytes = Pool_hd_t::chunk_max_nvecs *
                                    (sizeof(int32_t) + this->_pool->CSD);
     const size_t slot_nbytes = (raw_slot_nbytes + 255) & ~(size_t)255;

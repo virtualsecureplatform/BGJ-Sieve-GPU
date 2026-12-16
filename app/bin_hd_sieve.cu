@@ -697,6 +697,9 @@ int task_config_t::_run_final_sieve() {
     }
 
     for (;;) {
+        // Extension workers have joined. The sieve uses separate buffers.
+        if (getenv("HD_RELEASE_POOL_STAGING") && atoi(getenv("HD_RELEASE_POOL_STAGING")))
+            _destroy_pool_hd_device_buffers();
         report_host_memory("sieve_start", pool.CSD);
         report_cache_memory("sieve_start", &pool);
         int ret = _sieve(&pool);

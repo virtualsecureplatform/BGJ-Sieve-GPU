@@ -144,7 +144,7 @@ int UidTable::insert(uint64_t uid) {
     int pos = uid % ut_split;
     if (_tables[pos] == NULL) return -1;
     pthread_spin_lock(&_locks[pos]);
-    int ret = _tables[pos]->insert(uid).second ? 1 : 0;
+    int ret = _tables[pos]->insert(Key(uid)).second ? 1 : 0;
     if (ret) _size[pos]++;
     pthread_spin_unlock(&_locks[pos]);
     return ret;
@@ -155,7 +155,7 @@ int UidTable::erase(uint64_t uid) {
     int pos = uid % ut_split;
     if (_tables[pos] == NULL) return -1;
     pthread_spin_lock(&_locks[pos]);
-    int ret = _tables[pos]->erase(uid) ? 1 : 0;
+    int ret = _tables[pos]->erase(Key(uid)) ? 1 : 0;
     if (ret) _size[pos]--;
     pthread_spin_unlock(&_locks[pos]);
     return ret;
@@ -166,7 +166,7 @@ int UidTable::check(uint64_t uid) {
     int pos = uid % ut_split;
     if (_tables[pos] == NULL) return -1;
     pthread_spin_lock(&_locks[pos]);
-    int ret = _tables[pos]->count(uid) ? 1 : 0;
+    int ret = _tables[pos]->count(Key(uid)) ? 1 : 0;
     pthread_spin_unlock(&_locks[pos]);
     return ret;
 }

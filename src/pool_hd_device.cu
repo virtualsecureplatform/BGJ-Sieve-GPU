@@ -30,9 +30,15 @@ namespace {
 struct pwc_hbm_shard_t {
     int8_t *base = NULL;
     int32_t slots = 0;
+    int32_t gpu_slots = 0;
+    uint8_t *host_base = nullptr;
+    ~pwc_hbm_shard_t() { free(host_base); }
+    std::atomic<uint64_t> host_writes{0},host_reads{0};
     std::vector<int32_t> free_slots;
     std::unordered_map<long, int32_t> chunks;
     std::unordered_set<long> dirty_chunks;
+    std::unordered_map<int32_t,std::vector<uint8_t>> exceptions;
+    std::vector<uint8_t> staging;
     cudaStream_t stream = NULL;
     pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 };
@@ -40,6 +46,9 @@ struct pwc_hbm_shard_t {
 struct pwc_hbm_cache_t {
     std::atomic<int> initialized{0};
     size_t slot_nbytes = 0;
+    static constexpr size_t vec_bytes = Pool_hd_t::chunk_max_nvecs * POOL_HOST_VEC_MAX_DIM;
+    size_t prefix = 0;
+    bool packed = false;
     pwc_hbm_shard_t shard[MAX_NUM_DEVICE];
     std::atomic<uint64_t> stores{0}, loads{0}, overflows{0};
 
@@ -61,6 +70,9 @@ struct pwc_hbm_cache_t {
         slot_nbytes = Pool_hd_t::chunk_max_nvecs *
                       (size_t)POOL_HOST_VEC_SLOT_NBYTES +
                       (ONE_TIME_IO ? 4096ULL : 0ULL);
+        packed = getenv("HD_PACK7") && atoi(getenv("HD_PACK7"));
+        prefix = slot_nbytes-vec_bytes;
+        if(packed) slot_nbytes -= vec_bytes/8;
         int enabled = 0;
         for (int d = 0; d < hw::gpu_num; ++d) {
             size_t free_nbytes = 0, total_nbytes = 0;
@@ -86,6 +98,19 @@ struct pwc_hbm_cache_t {
                 abort();
             }
             CHECK_CUDA_ERR(cudaStreamCreateWithFlags(&shard[d].stream, cudaStreamNonBlocking));
+            shard[d].gpu_slots = slots;
+            // The extra host tier shares the shard lock, slot map and dirty tracking.
+            const char *host = getenv("HD_PACKED_HOST_GIB");
+            if(host && atof(host)>0) {
+                if(!packed || atof(host)>256.0) abort();
+                int32_t extra = size_t(atof(host)*(1ULL<<30)/hw::gpu_num)/slot_nbytes;
+                if(extra) {
+                    shard[d].host_base = (uint8_t*)malloc(size_t(extra)*slot_nbytes);
+                    if(!shard[d].host_base) abort();
+                    slots+=extra;
+                    printf("[packed-host] shard=%d slots=%d bytes=%zu\n",d,extra,size_t(extra)*slot_nbytes);
+                }
+            }
             shard[d].slots = slots;
             shard[d].free_slots.reserve(slots);
             shard[d].chunks.reserve(slots * 2);
@@ -93,8 +118,8 @@ struct pwc_hbm_cache_t {
                 shard[d].free_slots.push_back(i);
             ++enabled;
             printf("[PWC-HBM] GPU %d shard %.3f GiB, %d exact chunks\n",
-                   hw::gpu_id_list[d], slots * slot_nbytes / 1073741824.0,
-                   slots);
+                   hw::gpu_id_list[d], shard[d].gpu_slots * slot_nbytes / 1073741824.0,
+                   shard[d].gpu_slots);
         }
         const char *require_capacity = getenv("HD_HBM_PWC_REQUIRE_CAPACITY");
         if (require_capacity && atoi(require_capacity) != 0 && enabled != hw::gpu_num) {
@@ -750,10 +775,25 @@ bool _pwc_hbm_store(long chunk_id, const chunk_t *chunk, long csd, bool dirty) {
     const int8_t *src = (const int8_t *)chunk->score -
                         (ONE_TIME_IO ? 12 : 0);
     cudaSetDevice(hw::gpu_id_list[d]);
-    cudaError_t status = cudaMemcpyAsync(s.base + (size_t)slot * pwc_hbm_cache.slot_nbytes,
+    std::vector<uint8_t> escapes;
+    if(pwc_hbm_cache.packed) {
+        const size_t prefix = pwc_hbm_cache.prefix;
+        s.staging.resize(pwc_hbm_cache.slot_nbytes);
+        memcpy(s.staging.data(),src,prefix);
+        compact_cache::pack((const uint8_t*)src+prefix,pwc_hbm_cache.vec_bytes,
+                            s.staging.data()+prefix,escapes);
+        src = (const int8_t*)s.staging.data();
+    }
+    cudaError_t status = cudaSuccess;
+    if(slot>=s.gpu_slots) {
+        memcpy(s.host_base + size_t(slot-s.gpu_slots)*pwc_hbm_cache.slot_nbytes,src,pwc_hbm_cache.slot_nbytes);
+        ++s.host_writes;
+    } else {
+    status = cudaMemcpyAsync(s.base + (size_t)slot * pwc_hbm_cache.slot_nbytes,
                                     src, pwc_hbm_cache.slot_nbytes,
                                     cudaMemcpyHostToDevice, s.stream);
     if (status == cudaSuccess) status = cudaStreamSynchronize(s.stream);
+    }
     if (status != cudaSuccess && !existed) {
         s.chunks.erase(chunk_id);
         s.free_slots.push_back(slot);
@@ -762,6 +802,10 @@ bool _pwc_hbm_store(long chunk_id, const chunk_t *chunk, long csd, bool dirty) {
         fprintf(stderr, "[Error] CUDA copy failed for authoritative HBM chunk %ld: %s\n",
                 chunk_id, cudaGetErrorString(status));
         abort();
+    }
+    if(pwc_hbm_cache.packed) {
+        if(status != cudaSuccess && existed) abort();
+        if(status == cudaSuccess) s.exceptions[slot].swap(escapes);
     }
     if (status == cudaSuccess && dirty) s.dirty_chunks.insert(chunk_id);
     pthread_mutex_unlock(&s.lock);
@@ -808,6 +852,7 @@ void _pwc_hbm_reset() {
                     s.dirty_chunks.size(), d);
             abort();
         }
+        s.exceptions.clear();
         s.chunks.clear();
         s.free_slots.clear();
         for (int32_t i = s.slots - 1; i >= 0; --i)
@@ -823,6 +868,7 @@ void _pwc_hbm_forget(long chunk_id) {
     pthread_mutex_lock(&s.lock);
     auto it = s.chunks.find(chunk_id);
     if (it != s.chunks.end()) {
+        s.exceptions.erase(it->second);
         s.free_slots.push_back(it->second);
         s.chunks.erase(it);
     }
@@ -847,12 +893,25 @@ bool _pwc_hbm_load(long chunk_id, chunk_t *chunk, long csd) {
     const int32_t slot = it->second;
     int8_t *dst = (int8_t *)chunk->score - (ONE_TIME_IO ? 12 : 0);
     cudaSetDevice(hw::gpu_id_list[d]);
-    cudaError_t status = cudaMemcpyAsync(dst,
+    cudaError_t status = cudaSuccess;
+    if(slot>=s.gpu_slots) {
+        memcpy(s.staging.data(),s.host_base+size_t(slot-s.gpu_slots)*pwc_hbm_cache.slot_nbytes,pwc_hbm_cache.slot_nbytes);
+        ++s.host_reads;
+    } else {
+    status = cudaMemcpyAsync(pwc_hbm_cache.packed ? (int8_t*)s.staging.data() : dst,
                                     s.base + (size_t)slot * pwc_hbm_cache.slot_nbytes,
                                     pwc_hbm_cache.slot_nbytes,
                                     cudaMemcpyDeviceToHost, s.stream);
     if (status == cudaSuccess) status = cudaStreamSynchronize(s.stream);
+    }
     if (status == cudaSuccess) {
+        if(pwc_hbm_cache.packed) {
+            const size_t prefix = pwc_hbm_cache.prefix;
+            memcpy(dst,s.staging.data(),prefix);
+            compact_cache::unpack(s.staging.data()+prefix,pwc_hbm_cache.vec_bytes,
+                                  (uint8_t*)dst+prefix,s.exceptions.at(slot));
+            s.exceptions.erase(slot);
+        }
         s.chunks.erase(it);
         s.free_slots.push_back(slot);
         s.dirty_chunks.erase(chunk_id);
@@ -872,12 +931,13 @@ void _pwc_hbm_report(const char *phase, long csd) {
     for (int d = 0; d < hw::gpu_num; ++d) {
         pwc_hbm_shard_t &s = pwc_hbm_cache.shard[d];
         pthread_mutex_lock(&s.lock);
+        if(s.host_base) printf("[packed-host] %s shard=%d writes=%lu reads=%lu\n",phase,d,s.host_writes.load(),s.host_reads.load());
         used += s.chunks.size();
         dirty += s.dirty_chunks.size();
         capacity += s.slots;
         pthread_mutex_unlock(&s.lock);
     }
-    printf("[PWC-HBM] phase=%s csd=%ld used_chunks=%lu capacity_chunks=%lu "
+    printf("[PWC-combined] phase=%s csd=%ld used_chunks=%lu capacity_chunks=%lu "
            "used_gib=%.3f stores=%lu loads=%lu overflows=%lu dirty_chunks=%lu\n",
            phase ? phase : "unknown", csd, used, capacity,
            used * pwc_hbm_cache.slot_nbytes / 1073741824.0,

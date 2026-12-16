@@ -1,3 +1,4 @@
+#include "compact_cache.h"
 #ifndef __POOL_HD_H
 #define __POOL_HD_H
 #include <stdexcept>
@@ -1570,16 +1571,18 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__sync_chunk(long chu
     // its disk safety copy; the subsequent clean eviction is cached in HBM.
     const bool hbm_stored = false;
     int fd = -1;
+    const bool compare = ONE_TIME_IO && _hbm_pool_tier && _force_disk_flush.load() &&
+        getenv("HD_COMPARE_FLUSH") && atoi(getenv("HD_COMPARE_FLUSH"));
     if (!hbm_stored)
-        fd = open(chunk_filename, O_WRONLY | O_CREAT | (ONE_TIME_IO ? O_DIRECT : 0), 0644);
+        fd = open(chunk_filename, (compare ? O_RDWR : O_WRONLY) | O_CREAT | (ONE_TIME_IO ? O_DIRECT : 0), 0644);
     if (!hbm_stored && fd == -1) {
         lg_err("open %s failed, %s, nothing done", chunk_filename, strerror(errno));
         if (_hbm_pool_tier && _pwc_hbm_writeback_enabled()) abort();
     } else if (!hbm_stored) {
         int write_bytes = 0;
         #if ONE_TIME_IO
-        write_bytes += write(fd, meta_data, 4096 + Pool_hd_t::chunk_max_nvecs *
-                                                (stored_fields_nbytes + _pool->CSD));
+        const size_t len=4096 + Pool_hd_t::chunk_max_nvecs * (stored_fields_nbytes + _pool->CSD);
+        write_bytes = compare && compact_cache::identical(fd,meta_data,len) ? int(len) : write(fd,meta_data,len);
         #else
         write_bytes += write(fd, meta_data, 12);
         if (!_compact_vec_norm)
