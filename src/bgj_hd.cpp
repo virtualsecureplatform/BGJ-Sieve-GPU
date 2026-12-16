@@ -101,7 +101,10 @@ template <class logger_t> bwc_manager_tmpl<logger_t>::bwc_manager_tmpl(
                           Pool_hd_t *p, bool compact_vec_norm) : 
                           pwc_manager_tmpl<logger_t>(bwc_default_loading_threads,
                                                      bwc_default_syncing_threads,
-                                                     bwc_default_max_cached_chunks,
+                                                     runtime_bwc_max_cached_chunks(
+                                                         bwc_default_max_cached_chunks,
+                                                         BWC_HOST_VEC_SLOT_NBYTES,
+                                                         ONE_TIME_IO != 0),
                                                      compact_vec_norm) {
     // Host fallback buckets have an independent persistence policy. A small
     // BWC must be able to recycle completed writes before a batch finishes;
@@ -111,6 +114,9 @@ template <class logger_t> bwc_manager_tmpl<logger_t>::bwc_manager_tmpl(
 #if HD_H200X2_256G_CACHE_PROFILE
     else
         this->_lazy_sync = false;
+#elif HD_A100X2_1TB_CACHE_PROFILE
+    else
+        this->_lazy_sync = true;
 #endif
     fprintf(stdout, "[BWC] lazy_sync=%d host_cache_chunks=%ld\n",
             this->_lazy_sync ? 1 : 0, this->_max_cached_chunks);
@@ -145,11 +151,15 @@ template <class logger_t> void bwc_manager_tmpl<logger_t>::configure_hbm_cache(b
 
     const char *env_gb = getenv("HD_HBM_BWC_GB");
     const double requested_gb = env_gb ? atof(env_gb)
-        : (HD_H200X2_256G_CACHE_PROFILE ? 24.0 : 12.0);
+        : (HD_H200X2_256G_CACHE_PROFILE ? 24.0
+           : (HD_A100X2_1TB_CACHE_PROFILE ? 18.5 : 12.0));
     if (requested_gb <= 0.0 || hw::gpu_num <= 0) return;
 
     const size_t gib = 1ULL << 30;
-    const size_t reserve_nbytes = 24ULL * gib;
+    const char *env_reserve = getenv("HD_HBM_BWC_RESERVE_GB");
+    const double reserve_gb = env_reserve ? atof(env_reserve)
+        : (HD_A100X2_1TB_CACHE_PROFILE ? 20.0 : 24.0);
+    const size_t reserve_nbytes = reserve_gb > 0.0 ? (size_t)(reserve_gb * gib) : 0ULL;
     const size_t raw_slot_nbytes = Pool_hd_t::chunk_max_nvecs *
                                    (sizeof(int32_t) + this->_pool->CSD);
     const size_t slot_nbytes = (raw_slot_nbytes + 255) & ~(size_t)255;
@@ -205,7 +215,8 @@ template <class logger_t> void bwc_manager_tmpl<logger_t>::configure_gpu_native_
     _gpu_native_max_chunks = 0;
 
     const char *env = getenv("HD_GPU_NATIVE_BWC");
-    const bool env_enabled = env ? (atol(env) != 0) : (HD_H200X2_256G_CACHE_PROFILE != 0);
+    const bool env_enabled = env ? (atol(env) != 0)
+        : (HD_H200X2_256G_CACHE_PROFILE != 0 || HD_A100X2_1TB_CACHE_PROFILE != 0);
     const bool requested = enable && env_enabled && !mpi_sieve_active();
     const char *int4_env = getenv("HD_INT4_BUCKETS");
     if (!requested || !_hbm_enabled || max_bucket_nvecs <= 0) return;

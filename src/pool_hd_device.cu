@@ -4,6 +4,7 @@
 
 #include "../include/pool_hd_device.h"
 #include "../include/mpi_sieve.h"
+#include "../include/sieve_cache_budget.h"
 
 #include <cooperative_groups.h>
 #include <cooperative_groups/memcpy_async.h>
@@ -451,8 +452,11 @@ struct chunk_allocator_t {
                 regular_chunks = staged_chunks;
         }
 #endif
+        const long bucket_max = runtime_bwc_max_cached_chunks(
+            BWC_DEFAULT_MAX_CACHED_CHUNKS, BWC_HOST_VEC_SLOT_NBYTES,
+            ONE_TIME_IO != 0);
         regular.start(regular_chunks, false, "bgj-regular");
-        bucket.start(bucket_chunks, true, "bgj-bucket");
+        bucket.start(bucket_max + 64, true, "bgj-bucket");
     }
 
     void destory() {

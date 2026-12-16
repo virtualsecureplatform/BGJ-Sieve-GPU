@@ -2,6 +2,7 @@
 #define BGJ_SIEVE_CACHE_BUDGET_H
 
 #include <algorithm>
+#include <cstdint>
 #include <stdexcept>
 #include <cstdlib>
 #include <cstring>
@@ -41,6 +42,21 @@ inline long no_spill_swc_cache_chunks(long pool_capacity, long base_swc,
     const long unused_pool = std::max(0L, pool_capacity - phase_pool_chunks);
     const long desired_swc = phase_pool_chunks + headroom;
     return base_swc + std::min(unused_pool, std::max(0L, desired_swc - base_swc));
+}
+
+inline long runtime_bwc_max_cached_chunks(long default_chunks,
+                                          uint64_t compact_slot_nbytes,
+                                          bool one_time_io) {
+    const char *env = std::getenv("HD_BWC_CACHE_GB");
+    if (!env || !env[0]) return default_chunks;
+    const double gib = std::atof(env);
+    const uint64_t chunk_nbytes = 8192ULL * compact_slot_nbytes +
+                                  (one_time_io ? 4096ULL : 0ULL);
+    const long chunks = gib > 0.0
+        ? (long)(gib * (double)(1ULL << 30) / (double)chunk_nbytes)
+        : 0;
+    if (chunks < 256 || chunks > default_chunks) return default_chunks;
+    return chunks;
 }
 
 #endif

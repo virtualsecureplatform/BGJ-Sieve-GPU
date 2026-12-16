@@ -697,6 +697,14 @@ int task_config_t::_run_final_sieve() {
     }
 
     for (;;) {
+        // Extension workers have joined. The sieve uses separate GPU buffers;
+        // releasing pool staging frees HBM for BWC/reducers on 40 GiB A100s.
+        {
+            const char *rel_env = getenv("HD_RELEASE_POOL_STAGING");
+            const bool release_staging = rel_env ? (atoi(rel_env) != 0)
+                                                 : (HD_A100X2_1TB_CACHE_PROFILE != 0);
+            if (release_staging) _destroy_pool_hd_device_buffers();
+        }
         report_host_memory("sieve_start", pool.CSD);
         report_cache_memory("sieve_start", &pool);
         int ret = _sieve(&pool);

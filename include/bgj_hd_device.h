@@ -38,6 +38,8 @@ constexpr int filter_taskVecs   = HD_FILTER_TASK_VECS;
 constexpr int fpv_shmem         = 68608;
 #if HD_H200X2_256G_CACHE_PROFILE
 constexpr int fpv_blocks        = 128;
+#elif HD_A100X2_1TB_CACHE_PROFILE
+constexpr int fpv_blocks        = 108;
 #else
 constexpr int fpv_blocks        = 64;
 #endif
@@ -45,6 +47,8 @@ constexpr int fpv_threads       = 256;
 constexpr int fcs_shmem         = 0;
 #if HD_H200X2_256G_CACHE_PROFILE
 constexpr int fcs_blocks        = 128;
+#elif HD_A100X2_1TB_CACHE_PROFILE
+constexpr int fcs_blocks        = 108;
 #else
 constexpr int fcs_blocks        = 64;
 #endif
@@ -90,6 +94,8 @@ struct buc_traits_t {
     static constexpr unsigned int vec_nbytes    = Pool_hd_t::vec_nbytes;
 #if HD_H200X2_256G_CACHE_PROFILE
     static constexpr unsigned int kernelBlocks  = 64;
+#elif HD_A100X2_1TB_CACHE_PROFILE
+    static constexpr unsigned int kernelBlocks  = 54;
 #else
     static constexpr unsigned int kernelBlocks  = 32;
 #endif
@@ -164,6 +170,8 @@ struct red_traits_t {
     static constexpr unsigned int vec_nbytes    = 176;
 #if HD_H200X2_256G_CACHE_PROFILE
     static constexpr unsigned int kernelBlocks  = 128;
+#elif HD_A100X2_1TB_CACHE_PROFILE
+    static constexpr unsigned int kernelBlocks  = 108;
 #else
     static constexpr unsigned int kernelBlocks  = 64;
 #endif

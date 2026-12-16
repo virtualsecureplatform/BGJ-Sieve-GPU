@@ -1,7 +1,7 @@
 OBJ = $(patsubst %.cpp,%.o, $(wildcard *.cpp))
 CUOBJ = $(patsubst %.cu,%.o, $(wildcard *.cu))
 HEADER = $(wildcard ../include/*.h*)
-CUARCH ?= -gencode arch=compute_90,code=sm_90
+CUARCH ?= -gencode arch=compute_80,code=sm_80
 SURP = -diag-suppress 549,550,815,20281
 
 CXX = g++

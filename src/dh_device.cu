@@ -2,6 +2,7 @@
 #include "../include/pool_hd_device.h"
 #include "../include/bgj_hd_device.h"
 #include "../include/dh_device.h"
+#include "../include/sieve_cache_budget.h"
 #include "../include/utils.h"
 
 float dot_avx2(float *src1, float *src2, long n);
@@ -49,7 +50,10 @@ int Pool_hd_t::dh_insert(long target_index, double eta, double max_time, long *p
     {
         const long host_pool = std::min(pwc_manager->num_chunks(),
                                         pwc_manager->max_cached_chunks());
-        const long required = host_pool + BWC_DEFAULT_MAX_CACHED_CHUNKS + 256;
+        const long bwc_chunks = runtime_bwc_max_cached_chunks(
+            BWC_DEFAULT_MAX_CACHED_CHUNKS, BWC_HOST_VEC_SLOT_NBYTES,
+            ONE_TIME_IO != 0);
+        const long required = host_pool + bwc_chunks + 256;
         const long capacity = _ensure_regular_chunk_capacity(required);
         if (capacity < required) {
             lg_err("dh_insert staged arena too small: capacity %ld, required %ld",
@@ -198,7 +202,10 @@ int Pool_hd_t::dh_final(long target_index, double eta, double max_time, double t
     {
         const long host_pool = std::min(pwc_manager->num_chunks(),
                                         pwc_manager->max_cached_chunks());
-        const long required = host_pool + BWC_DEFAULT_MAX_CACHED_CHUNKS + 256;
+        const long bwc_chunks = runtime_bwc_max_cached_chunks(
+            BWC_DEFAULT_MAX_CACHED_CHUNKS, BWC_HOST_VEC_SLOT_NBYTES,
+            ONE_TIME_IO != 0);
+        const long required = host_pool + bwc_chunks + 256;
         const long capacity = _ensure_regular_chunk_capacity(required);
         if (capacity < required) {
             lg_err("dh_final staged arena too small: capacity %ld, required %ld",

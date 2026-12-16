@@ -1145,15 +1145,21 @@ buc_buffer_holder_t::buc_buffer_holder_t(Bucketer_t *bucketer) {
       this->gpu_native_verify_stride = verify_value > 1 ? verify_value : 1; }
     if (gpu_native && hw::gpu_num > 1) {
         const char *e = getenv("HD_GPU_NATIVE_BWC_BOUNCE_MB");
-        long bounce_mb = e ? atol(e) : 16;
+        long bounce_mb = e ? atol(e) : (HD_A100X2_1TB_CACHE_PROFILE ? 32 : 16);
         if (bounce_mb < 1) bounce_mb = 1;
         if (bounce_mb > 256) bounce_mb = 256;
         this->gpu_write_bounce_nbytes = (size_t)bounce_mb << 20;
 
         const char *p2p_env = getenv("HD_GPU_NATIVE_BWC_P2P");
-        const bool request_p2p = p2p_env ? (atol(p2p_env) != 0) : (HD_H200X2_256G_CACHE_PROFILE != 0);
+        const bool request_p2p = p2p_env ? (atol(p2p_env) != 0)
+            : (HD_H200X2_256G_CACHE_PROFILE != 0);
         int enabled_pairs = 0;
         if (request_p2p) {
+            constexpr size_t probe_words = 65536;  // 256 KiB exceeds small PCIe BAR windows
+            constexpr size_t probe_bytes = probe_words * sizeof(uint32_t);
+            std::vector<uint32_t> h_src(probe_words), h_dst(probe_words);
+            for (size_t i = 0; i < probe_words; ++i)
+                h_src[i] = 0xa5a50000u ^ (uint32_t)(i * 2654435761u);
             for (int src = 0; src < hw::gpu_num; src++) {
                 CHECK_CUDA_ERR(cudaSetDevice(hw::gpu_id_list[src]));
                 for (int dst = 0; dst < hw::gpu_num; dst++) {
@@ -1171,9 +1177,42 @@ buc_buffer_holder_t::buc_buffer_holder_t(Bucketer_t *bucketer) {
                         status = cudaSuccess;
                     }
                     if (status == cudaSuccess) {
-                        gpu_peer_direct[src * MAX_NUM_DEVICE + dst].store(
-                            1, std::memory_order_relaxed);
-                        enabled_pairs++;
+                        uint32_t *d_probe_src = NULL, *d_probe_dst = NULL;
+                        bool probe_ok = false;
+                        cudaError_t ps = cudaMalloc(&d_probe_src, probe_bytes);
+                        if (ps == cudaSuccess) {
+                            ps = cudaMemcpy(d_probe_src, h_src.data(), probe_bytes,
+                                            cudaMemcpyHostToDevice);
+                        }
+                        if (ps == cudaSuccess) {
+                            CHECK_CUDA_ERR(cudaSetDevice(hw::gpu_id_list[dst]));
+                            ps = cudaMalloc(&d_probe_dst, probe_bytes);
+                            if (ps == cudaSuccess) ps = cudaMemset(d_probe_dst, 0, probe_bytes);
+                            if (ps == cudaSuccess)
+                                ps = cudaMemcpyPeer(d_probe_dst, hw::gpu_id_list[dst],
+                                                    d_probe_src, hw::gpu_id_list[src],
+                                                    probe_bytes);
+                            if (ps == cudaSuccess) ps = cudaDeviceSynchronize();
+                            if (ps == cudaSuccess)
+                                ps = cudaMemcpy(h_dst.data(), d_probe_dst, probe_bytes,
+                                                cudaMemcpyDeviceToHost);
+                            if (ps == cudaSuccess)
+                                probe_ok = memcmp(h_src.data(), h_dst.data(), probe_bytes) == 0;
+                            if (d_probe_dst) cudaFree(d_probe_dst);
+                            CHECK_CUDA_ERR(cudaSetDevice(hw::gpu_id_list[src]));
+                        }
+                        if (d_probe_src) cudaFree(d_probe_src);
+                        if (ps != cudaSuccess) cudaGetLastError();
+                        if (probe_ok) {
+                            gpu_peer_direct[src * MAX_NUM_DEVICE + dst].store(
+                                1, std::memory_order_relaxed);
+                            enabled_pairs++;
+                        } else {
+                            fprintf(stderr,
+                                    "[GPU-BWC] P2P integrity probe failed for GPU %d -> %d; "
+                                    "using host-staged fallback\n",
+                                    hw::gpu_id_list[src], hw::gpu_id_list[dst]);
+                        }
                     } else {
                         fprintf(stderr,
                                 "[GPU-BWC] P2P enable failed for GPU %d -> %d: %s; using host fallback\n",
@@ -1741,6 +1780,74 @@ int buc_buffer_holder_t::gpu_native_begin(int tid) {
         d_norm[tid], d_vec[tid], d_gpu_write_norm[tid],
         d_gpu_write_vec[tid], CSD);
     CHECK_LAST_ERR;
+    // Fast path for 2-GPU host-staged bounce when the entire peer payload fits
+    // in the worker's private pinned bounce buffer: chain D2H behind gather on
+    // streams[tid] (one sync instead of five), then launch local scatter and
+    // asynchronous peer H2D + peer scatter concurrently. gpu_native_wait(tid)
+    // synchronizes peer_stream before h_gpu_peer_bounce[tid] can be reused.
+    if (num_devices == 2) {
+        const int peer = 1 - source_device;
+        const size_t count = peer_size[peer];
+        const bool peer_p2p =
+            gpu_peer_direct[source_device * MAX_NUM_DEVICE + peer].load(
+                std::memory_order_relaxed) != 0;
+        if (count == 0) {
+            __scatter_exact_buckets<<<curr_batch0, 256, 0, streams[tid]>>>(
+                d_gpu_write[tid], d_gpu_write_norm[tid], d_gpu_write_vec[tid],
+                curr_batch0, source_device, CSD);
+            CHECK_LAST_ERR;
+            CHECK_CUDA_ERR(cudaEventRecord(gpu_write_stop[tid], streams[tid]));
+            gpu_write_pending[tid] = 1;
+            return 0;
+        }
+        if (!peer_p2p) {
+            const size_t begin = peer_begin[peer];
+            const size_t norm_nbytes = count * sizeof(int32_t);
+            const size_t vec_nbytes = count * CSD;
+            const size_t norm_off = ceil256(norm_nbytes);
+            if (norm_off + vec_nbytes <= gpu_write_bounce_nbytes) {
+                const int peer_index = tid * num_devices + peer;
+                cudaStream_t peer_stream = gpu_write_peer_streams[peer_index];
+                CHECK_CUDA_ERR(cudaMemcpyAsync(
+                    h_gpu_peer_bounce[tid],
+                    d_gpu_write_norm[tid] + begin, norm_nbytes,
+                    cudaMemcpyDeviceToHost, streams[tid]));
+                CHECK_CUDA_ERR(cudaMemcpyAsync(
+                    h_gpu_peer_bounce[tid] + norm_off,
+                    d_gpu_write_vec[tid] + begin * CSD, vec_nbytes,
+                    cudaMemcpyDeviceToHost, streams[tid]));
+                CHECK_CUDA_ERR(cudaStreamSynchronize(streams[tid]));
+                __scatter_exact_buckets<<<curr_batch0, 256, 0, streams[tid]>>>(
+                    d_gpu_write[tid], d_gpu_write_norm[tid], d_gpu_write_vec[tid],
+                    curr_batch0, source_device, CSD);
+                CHECK_LAST_ERR;
+                CHECK_CUDA_ERR(cudaEventRecord(gpu_write_stop[tid], streams[tid]));
+
+                CHECK_CUDA_ERR(cudaSetDevice(hw::gpu_id_list[peer]));
+                CHECK_CUDA_ERR(cudaMemcpyAsync(
+                    d_gpu_peer_norm[peer_index] + begin,
+                    h_gpu_peer_bounce[tid], norm_nbytes,
+                    cudaMemcpyHostToDevice, peer_stream));
+                CHECK_CUDA_ERR(cudaMemcpyAsync(
+                    d_gpu_peer_vec[peer_index] + begin * CSD,
+                    h_gpu_peer_bounce[tid] + norm_off, vec_nbytes,
+                    cudaMemcpyHostToDevice, peer_stream));
+                CHECK_CUDA_ERR(cudaMemcpyAsync(
+                    d_gpu_peer_write[peer_index], h_gpu_write[tid],
+                    curr_batch0 * sizeof(bwc_gpu_write_desc_t),
+                    cudaMemcpyHostToDevice, peer_stream));
+                __scatter_exact_buckets<<<curr_batch0, 256, 0, peer_stream>>>(
+                    d_gpu_peer_write[peer_index], d_gpu_peer_norm[peer_index],
+                    d_gpu_peer_vec[peer_index], curr_batch0, peer, CSD);
+                CHECK_LAST_ERR;
+                gpu_native_host_peer_nbytes.fetch_add(
+                    norm_nbytes + vec_nbytes, std::memory_order_relaxed);
+                CHECK_CUDA_ERR(cudaSetDevice(hw::gpu_id_list[source_device]));
+                gpu_write_pending[tid] = 1;
+                return 0;
+            }
+        }
+    }
     // Source staging is complete before any destination stream consumes it.
     // Use direct peer copies when every requested CUDA peer link is available;
     // retain the bounded pinned-host path as a per-link failure fallback.
@@ -2222,7 +2329,11 @@ int Bucketer_t::auto_bgj_params_set(int bgj) {
     #define BGJ_L0_MAX_ALPHA0 (type == 1 ? BGJ1_L0_MAX_ALPHA0 : type == 2 ? BGJ2_L0_MAX_ALPHA0 : type == 3 ? BGJ3_L0_MAX_ALPHA0 : type == 4 ? BGJ3L_L0_MAX_ALPHA0 : BGJ4_L0_MAX_ALPHA0)
 
     if (_ssd_slimit  == 0) {
-        this->_ssd_slimit  = BWC_SSD_SLIMIT;
+        const char *bwc_ssd_env = getenv("HD_BWC_SSD_GB");
+        const double bwc_ssd_gb = bwc_ssd_env ? atof(bwc_ssd_env) : 0.0;
+        this->_ssd_slimit = bwc_ssd_gb > 0.0
+            ? (uint64_t)(bwc_ssd_gb * (double)(1ULL << 30))
+            : BWC_SSD_SLIMIT;
         uint64_t dim_max_ssd = 2.5 * BGJ_SIZE_RATIO * pow(4./3., _pool->CSD * .5) * (Pool_hd_t::vec_nbytes + 14);
         if (_ssd_slimit > dim_max_ssd) this->_ssd_slimit = dim_max_ssd;
     }
@@ -2358,7 +2469,7 @@ int Bucketer_t::run() {
     const char *require_native = getenv("HD_REQUIRE_GPU_NATIVE_BWC");
     const char *native_min_env = getenv("HD_HBM_BWC_MIN_CSD");
     const long native_min = native_min_env ? atol(native_min_env)
-        : (HD_H200X2_256G_CACHE_PROFILE ? 80 : 120);
+        : ((HD_H200X2_256G_CACHE_PROFILE || HD_A100X2_1TB_CACHE_PROFILE) ? 80 : 120);
     if (!mpi_sieve_active() && require_native && atoi(require_native) &&
         _pool->CSD >= native_min && !_bwc->gpu_native_enabled()) {
         fprintf(stderr, "[GPU-BWC-REQUIRED] csd=%ld: GPU-native buckets unavailable; "
@@ -2528,7 +2639,8 @@ int Bucketer_t::run() {
         }
 
         const char *finalize_env = getenv("HD_BWC_FINALIZE_THREADS");
-        int finalize_threads = finalize_env ? atoi(finalize_env) : 2 * hw::gpu_num;
+        int finalize_threads = finalize_env ? atoi(finalize_env)
+            : ((HD_A100X2_1TB_CACHE_PROFILE ? 4 : 2) * hw::gpu_num);
         if (finalize_threads < 1) finalize_threads = 1;
         if (finalize_threads > _num_threads) finalize_threads = _num_threads;
         if (finalize_threads > batch0) finalize_threads = batch0;
@@ -5146,7 +5258,7 @@ int Reducer_t::auto_bgj_params_set(int bgj) {
     // so every device-owned ready bucket is guaranteed to make progress.
     const char *hbm_min_env = getenv("HD_HBM_BWC_MIN_CSD");
     const int hbm_min_csd = hbm_min_env ? atoi(hbm_min_env)
-        : (HD_H200X2_256G_CACHE_PROFILE ? 80 : 120);
+        : ((HD_H200X2_256G_CACHE_PROFILE || HD_A100X2_1TB_CACHE_PROFILE) ? 80 : 120);
     _bwc->configure_hbm_cache(_pool->CSD >= hbm_min_csd &&
                               _num_threads >= hw::gpu_num &&
                               (_strategy == strategy_bgj1 ||

@@ -107,6 +107,8 @@ struct utils_t {
     static constexpr int packBatch   = 16;
 #if HD_H200X2_256G_CACHE_PROFILE
     static constexpr int packBlocks  = 128;
+#elif HD_A100X2_1TB_CACHE_PROFILE
+    static constexpr int packBlocks  = 108;
 #else
     static constexpr int packBlocks  = 64;
 #endif
