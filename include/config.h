@@ -141,13 +141,13 @@ struct hw {
 #define HD_STAGED_HOST_ARENA            (HD_A100X4_500G_CACHE_PROFILE || HD_H200X2_256G_CACHE_PROFILE || HD_A100X2_1TB_CACHE_PROFILE)
 #if HD_A100X2_1TB_CACHE_PROFILE
 #ifndef HD_A100X2_PWC_GB
-#define HD_A100X2_PWC_GB                520
+#define HD_A100X2_PWC_GB                550
 #endif
 #ifndef HD_A100X2_BWC_GB
-#define HD_A100X2_BWC_GB                280
+#define HD_A100X2_BWC_GB                240
 #endif
 #ifndef HD_A100X2_SWC_GB
-#define HD_A100X2_SWC_GB                48
+#define HD_A100X2_SWC_GB                36
 #endif
 #define PWC_DRAM_SLIMIT                 ((uint64_t)HD_A100X2_PWC_GB << 30)
 #define BWC_DRAM_SLIMIT                 ((uint64_t)HD_A100X2_BWC_GB << 30)
@@ -224,7 +224,7 @@ struct hw {
 #elif HD_A100X4_500G_CACHE_PROFILE
 #define RED_GRAM_SLIMIT                 (48ULL << 30)
 #elif HD_A100X2_1TB_CACHE_PROFILE
-#define RED_GRAM_SLIMIT                 (28ULL << 30)
+#define RED_GRAM_SLIMIT                 (32ULL << 30)
 #else
 #define RED_GRAM_SLIMIT                 (22ULL << 30)
 #endif
