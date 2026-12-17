@@ -2175,7 +2175,7 @@ int buc_iterator_t::reset() {
     total_poped_fulls = 0;
     first_empty_poped = 0;
     curr_empty_id = first_empty_chunk_id;
-    curr_full_id  = last_insert_chunk_id;
+    curr_full_id  = last_insert_chunk_id % (first_empty_chunk_id + 1);
 
     for (int i = 0; i < pfch_ahead; i++) {
         int pfch_id = (curr_full_id + i) % (first_empty_chunk_id + 1);
@@ -2207,6 +2207,7 @@ chunk_t *buc_iterator_t::pop(int exist_sol, int *dst_size_limit) {
                 total_poped_fulls++;
             } else {
                 first_empty_poped = 1;
+                if (curr_empty_id == first_empty_chunk_id) curr_empty_id++;
             }
         } else total_poped_fulls++;
     }
@@ -2577,13 +2578,18 @@ int Bucketer_t::run() {
                    (flag & flag_stuck);
         });
         #else
-        static const bool full_wave_batch0 = []() {
+        static const long full_wave_batch0_cfg = []() {
             const char *env = getenv("HD_FULL_WAVE_BATCH0");
-            if (env && env[0]) return atoi(env) != 0;
-            return HD_A100X2_1TB_CACHE_PROFILE != 0;
+            if (env && env[0]) return atol(env);
+            return HD_A100X2_1TB_CACHE_PROFILE ? 1L : 0L;
         }();
+        const bool full_wave_batch0 = (full_wave_batch0_cfg > 0);
+        const long effective_max_batch0 =
+            (full_wave_batch0_cfg >= 16)
+                ? std::min((long)_max_batch0, full_wave_batch0_cfg)
+                : (long)_max_batch0;
         const long target_batch0 =
-            std::min((long)_max_batch0, (long)traits::l0_max_batch0_under(_num_buc_slimit));
+            std::min(effective_max_batch0, (long)traits::l0_max_batch0_under(_num_buc_slimit));
         for (;;) {
             int bwc_num_ready = _bwc->num_ready();
             bool ready_to_launch = false;
@@ -2619,7 +2625,7 @@ int Bucketer_t::run() {
         #endif
 
         int batch0 = traits::l0_max_batch0_under(_num_buc_slimit - _bwc->num_ready());
-        if (batch0 > _max_batch0) batch0 = _max_batch0;
+        if (batch0 > effective_max_batch0) batch0 = effective_max_batch0;
         batch0 = mpi_sieve_min_int(batch0);
         if (batch0 < 16) {
             fprintf(stderr, "[MPI-CAPACITY] insufficient free bucket slots for a 16-center kernel: batch=%d\n", batch0);
