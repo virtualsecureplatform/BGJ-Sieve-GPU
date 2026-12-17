@@ -1,0 +1,7 @@
+[2026-12-14 00:01:10] [autocont] Auto-continuation watcher armed (PID=1593671), waiting for PID=1483071 (Stage B DH Pass 1)...
+[2026-12-14 03:38:43] [autocont] Stage B (Pass 1) has finished. Checking run_dh_141.log against < 1.0499 GH...
+dh141_p1_chk_VERIFIED norm2=12406234 norm=3522.248430 rounded=3522 gh=1.055581 saved=/home/local/kmatsuoka/bgj-sieve-gpu/work/svp175-seed0/solution_dh141_p1_chk_3522.txt
+[2026-12-14 03:38:43] [autocont] Target missed so far; launching Zero-Spill Dual-Hash Pass 2 (6h, HD_DH_MAXTIME=21600) on CSD 141 pool
+[2026-12-14 09:41:14] [autocont] DH Pass 2 finished: RC=0 WALL=21751.79s
+dh141_p2_VERIFIED norm2=12406234 norm=3522.248430 rounded=3522 gh=1.055581 saved=/home/local/kmatsuoka/bgj-sieve-gpu/work/svp175-seed0/solution_dh141_p2_3522.txt
+[2026-12-14 09:41:14] [autocont] Target missed so far; launching Zero-Spill Dual-Hash Pass 3 (6h, HD_DH_MAXTIME=21600) on CSD 141 pool

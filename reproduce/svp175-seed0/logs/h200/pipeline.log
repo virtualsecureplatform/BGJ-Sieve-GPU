@@ -1,0 +1,61 @@
+[2026-12-13 00:15:19] === SVP-175 seed 0 pipeline starting (PID=925162) ===
+[2026-12-13 00:15:19] Stage 0a: fplll LLL
+[2026-12-13 00:15:39] Stage 0a (LLL) finished: WALL=18.19s
+L_175_0.lll: rows=175, in_lattice=True, ||b0||=50550.21 (15.1494 GH)
+[2026-12-13 00:15:39] Stage 0b: fplll pruned BKZ-60 (8 loops)
+[2026-12-13 00:18:15] Stage 0b (BKZ-60) finished: RC=8 WALL=156.06s
+L_175_0.p60l8.pre: rows=175, in_lattice=True, ||b0||=7377.92 (2.2111 GH)
+[2026-12-13 00:18:16] BKZ stage bkz124: --BSD 100 --D4F 24 --JUMP 6 --BDH 0
+[2026-12-13 00:43:05] BKZ stage bkz124 finished: RC=0 WALL=1489.72s
+L_175_0.bkz124.pre: rows=175, in_lattice=True, ||b0||=5616.43 (1.6832 GH)
+GSO L_175_0.bkz124.pre: head=[5616.4, 5697.6, 7025.6, 5670.4, 5215.2]
+  CSD=139 (d4f=36): GH_tail=2100.80, r/R=0.6924, E_sieve=0.0000, E_dh=   0.05 (vs SVP165-3349: 0.00x)
+  CSD=140 (d4f=35): GH_tail=2128.91, r/R=0.7017, E_sieve=0.0000, E_dh=   0.10 (vs SVP165-3349: 0.00x)
+  CSD=141 (d4f=34): GH_tail=2156.60, r/R=0.7108, E_sieve=0.0000, E_dh=   0.20 (vs SVP165-3349: 0.00x)
+  CSD=142 (d4f=33): GH_tail=2185.00, r/R=0.7202, E_sieve=0.0000, E_dh=   0.39 (vs SVP165-3349: 0.00x)
+  CSD=143 (d4f=32): GH_tail=2213.24, r/R=0.7295, E_sieve=0.0001, E_dh=   0.76 (vs SVP165-3349: 0.01x)
+  CSD=144 (d4f=31): GH_tail=2241.70, r/R=0.7389, E_sieve=0.0001, E_dh=   1.49 (vs SVP165-3349: 0.02x)
+[2026-12-13 00:43:06] BKZ stage bkz134: --BSD 108 --D4F 26 --JUMP 6 --BDH 0
+[2026-12-13 01:16:26] BKZ stage bkz134 finished: RC=0 WALL=2000.57s
+L_175_0.bkz134.pre: rows=175, in_lattice=True, ||b0||=5616.43 (1.6832 GH)
+GSO L_175_0.bkz134.pre: head=[5616.4, 5697.6, 4629.5, 4533.9, 4546.8]
+  CSD=139 (d4f=36): GH_tail=2155.21, r/R=0.7104, E_sieve=0.0001, E_dh=   0.48 (vs SVP165-3349: 0.01x)
+  CSD=140 (d4f=35): GH_tail=2181.73, r/R=0.7191, E_sieve=0.0001, E_dh=   0.86 (vs SVP165-3349: 0.01x)
+  CSD=141 (d4f=34): GH_tail=2209.02, r/R=0.7281, E_sieve=0.0002, E_dh=   1.58 (vs SVP165-3349: 0.02x)
+  CSD=142 (d4f=33): GH_tail=2236.54, r/R=0.7372, E_sieve=0.0003, E_dh=   2.90 (vs SVP165-3349: 0.03x)
+  CSD=143 (d4f=32): GH_tail=2264.26, r/R=0.7463, E_sieve=0.0007, E_dh=   5.28 (vs SVP165-3349: 0.06x)
+  CSD=144 (d4f=31): GH_tail=2292.15, r/R=0.7555, E_sieve=0.0013, E_dh=   9.53 (vs SVP165-3349: 0.11x)
+[2026-12-13 01:16:27] BKZ stage bkz142: --BSD 116 --D4F 26 --JUMP 7 --BDH 0
+[2026-12-13 02:10:46] BKZ stage bkz142 finished: RC=0 WALL=3258.61s
+L_175_0.bkz142.pre: rows=175, in_lattice=True, ||b0||=4437.17 (1.3298 GH)
+GSO L_175_0.bkz142.pre: head=[4437.2, 4415.1, 4449.6, 4447.2, 4355.6]
+  CSD=139 (d4f=36): GH_tail=2195.56, r/R=0.7237, E_sieve=0.0004, E_dh=   2.24 (vs SVP165-3349: 0.03x)
+  CSD=140 (d4f=35): GH_tail=2220.76, r/R=0.7320, E_sieve=0.0006, E_dh=   3.71 (vs SVP165-3349: 0.04x)
+  CSD=141 (d4f=34): GH_tail=2247.65, r/R=0.7408, E_sieve=0.0011, E_dh=   6.46 (vs SVP165-3349: 0.08x)
+  CSD=142 (d4f=33): GH_tail=2274.11, r/R=0.7496, E_sieve=0.0019, E_dh=  10.94 (vs SVP165-3349: 0.13x)
+  CSD=143 (d4f=32): GH_tail=2301.09, r/R=0.7585, E_sieve=0.0035, E_dh=  18.64 (vs SVP165-3349: 0.22x)
+  CSD=144 (d4f=31): GH_tail=2328.23, r/R=0.7674, E_sieve=0.0064, E_dh=  31.46 (vs SVP165-3349: 0.37x)
+[2026-12-13 02:10:46] BKZ stage bkz148: --BSD 122 --D4F 26 --JUMP 8 --BDH 0
+[2026-12-13 03:41:28] BKZ stage bkz148 finished: RC=0 WALL=5441.28s
+L_175_0.bkz148.pre: rows=175, in_lattice=True, ||b0||=4276.94 (1.2818 GH)
+GSO L_175_0.bkz148.pre: head=[4276.9, 4256.8, 4128.1, 4148.3, 4111.5]
+  CSD=139 (d4f=36): GH_tail=2220.30, r/R=0.7318, E_sieve=0.0011, E_dh=   5.42 (vs SVP165-3349: 0.06x)
+  CSD=140 (d4f=35): GH_tail=2245.28, r/R=0.7401, E_sieve=0.0018, E_dh=   8.70 (vs SVP165-3349: 0.10x)
+  CSD=141 (d4f=34): GH_tail=2271.05, r/R=0.7485, E_sieve=0.0031, E_dh=  14.23 (vs SVP165-3349: 0.17x)
+  CSD=142 (d4f=33): GH_tail=2296.49, r/R=0.7569, E_sieve=0.0052, E_dh=  22.78 (vs SVP165-3349: 0.27x)
+  CSD=143 (d4f=32): GH_tail=2322.29, r/R=0.7654, E_sieve=0.0088, E_dh=  36.47 (vs SVP165-3349: 0.43x)
+  CSD=144 (d4f=31): GH_tail=2349.52, r/R=0.7744, E_sieve=0.0159, E_dh=  60.11 (vs SVP165-3349: 0.71x)
+[2026-12-13 03:41:28] BKZ stage bkz152: --BSD 126 --D4F 26 --JUMP 8 --BDH 0
+[2026-12-13 06:15:59] BKZ stage bkz152 finished: RC=0 WALL=9270.65s
+L_175_0.bkz152.pre: rows=175, in_lattice=True, ||b0||=4043.24 (1.2117 GH)
+GSO L_175_0.bkz152.pre: head=[4043.2, 4033.2, 4037.7, 4013.7, 3953.1]
+  CSD=139 (d4f=36): GH_tail=2237.49, r/R=0.7375, E_sieve=0.0023, E_dh=   9.71 (vs SVP165-3349: 0.11x)
+  CSD=140 (d4f=35): GH_tail=2262.55, r/R=0.7457, E_sieve=0.0039, E_dh=  15.40 (vs SVP165-3349: 0.18x)
+  CSD=141 (d4f=34): GH_tail=2288.32, r/R=0.7542, E_sieve=0.0065, E_dh=  24.75 (vs SVP165-3349: 0.29x)
+  CSD=142 (d4f=33): GH_tail=2314.04, r/R=0.7627, E_sieve=0.0110, E_dh=  39.23 (vs SVP165-3349: 0.46x)
+  CSD=143 (d4f=32): GH_tail=2339.92, r/R=0.7712, E_sieve=0.0187, E_dh=  61.69 (vs SVP165-3349: 0.73x)
+  CSD=144 (d4f=31): GH_tail=2366.92, r/R=0.7801, E_sieve=0.0330, E_dh=  98.67 (vs SVP165-3349: 1.16x)
+[2026-12-13 06:15:59] Stage 6: Running zero-spill GPU Sieve CSD 60 -> 140 (--TSD 140 --MLD 120, HD_PWC_CACHE_GB=132)
+[2026-12-13 11:55:52] Stage 6 (CSD 60->140) finished: RC=0 WALL=20392.17s
+csd140_VERIFIED norm2=13236721 norm=3638.230476 rounded=3638 gh=1.090339 saved=/home/local/kmatsuoka/bgj-sieve-gpu/work/svp175-seed0/solution_csd140_3638.txt
+[2026-12-13 11:55:52] Stage 7: Resuming GPU Sieve CSD 140 -> 142 (--CSD 140 --TSD 142 --MLD 120, HD_PWC_CACHE_GB=112, HBM_PWC=76GBx2)

@@ -1,0 +1,3 @@
+Wed Dec 16 06:41:50 PM UTC 2026 Starting optimized full CSD 145 from completed CSD 144 on 2x A100-40GB + 1 TiB RAM (550/240/36 GiB, batch0=128, double-buf, r10, kb104, hbm0)
+No qualifying vector in sieve log
+Wed Dec 16 10:52:20 PM UTC 2026 exit=0

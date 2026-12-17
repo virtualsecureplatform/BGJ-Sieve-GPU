@@ -1,0 +1,17 @@
+[2026-12-14 09:54:18] === SVP-175 seed 0 ROUND 2 pipeline starting (PID=1687287) ===
+[2026-12-14 09:54:40] Stage R1: 1-tour GPU BKZ-156 (--BSD 130 --D4F 26 --JUMP 8 --BDH 0) on L_175_0.bkz152_ins3522.pre
+[2026-12-14 15:08:16] Stage R1 (BKZ-156) finished: RC=0 WALL=18816.43s
+L_175_0.bkz156.pre: rows=175, in_lattice=True, ||b0||=3522.248430 (1.055581 GH)
+GSO L_175_0.bkz156.pre: head=[3522.2, 4020.0, 3966.3, 3917.4, 3817.9, 3852.6]
+  CSD=139 (d4f=36): GH_tail=2250.13, r/R=0.7417, E_sieve=0.0040, E_dh=  14.68 (vs SVP165-3349: 0.17x)
+  CSD=140 (d4f=35): GH_tail=2275.56, r/R=0.7500, E_sieve=0.0067, E_dh=  23.27 (vs SVP165-3349: 0.27x)
+  CSD=141 (d4f=34): GH_tail=2301.13, r/R=0.7585, E_sieve=0.0113, E_dh=  36.66 (vs SVP165-3349: 0.43x)
+  CSD=142 (d4f=33): GH_tail=2326.93, r/R=0.7670, E_sieve=0.0190, E_dh=  57.42 (vs SVP165-3349: 0.68x)
+  CSD=143 (d4f=32): GH_tail=2352.31, r/R=0.7753, E_sieve=0.0313, E_dh=  87.67 (vs SVP165-3349: 1.03x)
+[2026-12-14 15:08:17] Stage R2: Zero-spill GPU Sieve CSD 60 -> 141 on L_175_0.bkz156.pre (HD_PWC_CACHE_GB=137, HD_HBM_PWC_GB=84.0x2)
+[2026-12-14 23:31:15] Stage R2 (CSD 60->141) finished: RC=0 WALL=30177.99s
+r2_zs141_VERIFIED norm2=12606232 norm=3550.525595 rounded=3551 gh=1.064055 saved=/home/local/kmatsuoka/bgj-sieve-gpu/work/svp175-seed0/solution_r2_zs141_3551.txt
+[2026-12-14 23:31:15] Stage R3: Zero-spill Dual-Hash (6h, HD_DH_MAXTIME=21600) on sharper BKZ-156 CSD 141 pool
+[2026-12-15 05:35:22] Stage R3 (DH CSD 141, 6h) finished: RC=0 WALL=21845.12s
+r2_dh141_VERIFIED norm2=12606232 norm=3550.525595 rounded=3551 gh=1.064055 saved=/home/local/kmatsuoka/bgj-sieve-gpu/work/svp175-seed0/solution_r2_dh141_3551.txt
+[2026-12-15 05:35:22] === SVP-175 seed 0 ROUND 2 pipeline finished ===

@@ -1,0 +1,15 @@
+[2026-12-13 13:13:23] === SVP-175 seed 0 ZERO-SPILL CSD 141 pipeline starting (PID=1483071) ===
+[2026-12-13 13:13:23] Stage A: Zero-spill GPU Sieve CSD 60 -> 141 (HD_PWC_CACHE_GB=137, HD_HBM_PWC_GB=84.0x2 => 252,220 > 251,155 chunks)
+[2026-12-13 21:35:57] Stage A (CSD 60->141) finished: RC=0 WALL=30153.92s
+zs141_VERIFIED norm2=13236721 norm=3638.230476 rounded=3638 gh=1.090339 saved=/home/local/kmatsuoka/bgj-sieve-gpu/work/svp175-seed0/solution_zs141_3638.txt
+[2026-12-13 21:35:57] Stage B: Zero-spill Dual-Hash on CSD 141 pool (--task dh --POS 0, HD_DH_MAXTIME=21600 = 6h, HD_PWC_CACHE_GB=137, HD_HBM_PWC_GB=84.0x2)
+[2026-12-14 00:01:10] [autocont] Auto-continuation watcher armed (PID=1593671), waiting for PID=1483071 (Stage B DH Pass 1)...
+[2026-12-14 03:38:35] Stage B (DH CSD 141, 6h) finished: RC=0 WALL=21757.69s
+dh141_VERIFIED norm2=12406234 norm=3522.248430 rounded=3522 gh=1.055581 saved=/home/local/kmatsuoka/bgj-sieve-gpu/work/svp175-seed0/solution_dh141_3522.txt
+[2026-12-14 03:38:35] === SVP-175 seed 0 ZERO-SPILL CSD 141 pipeline finished ===
+[2026-12-14 03:38:43] [autocont] Stage B (Pass 1) has finished. Checking run_dh_141.log against < 1.0499 GH...
+dh141_p1_chk_VERIFIED norm2=12406234 norm=3522.248430 rounded=3522 gh=1.055581 saved=/home/local/kmatsuoka/bgj-sieve-gpu/work/svp175-seed0/solution_dh141_p1_chk_3522.txt
+[2026-12-14 03:38:43] [autocont] Target missed so far; launching Zero-Spill Dual-Hash Pass 2 (6h, HD_DH_MAXTIME=21600) on CSD 141 pool
+[2026-12-14 09:41:14] [autocont] DH Pass 2 finished: RC=0 WALL=21751.79s
+dh141_p2_VERIFIED norm2=12406234 norm=3522.248430 rounded=3522 gh=1.055581 saved=/home/local/kmatsuoka/bgj-sieve-gpu/work/svp175-seed0/solution_dh141_p2_3522.txt
+[2026-12-14 09:41:14] [autocont] Target missed so far; launching Zero-Spill Dual-Hash Pass 3 (6h, HD_DH_MAXTIME=21600) on CSD 141 pool

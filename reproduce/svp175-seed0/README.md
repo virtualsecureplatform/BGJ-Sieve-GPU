@@ -93,6 +93,17 @@ export HD_BUC_KERNEL_BLOCKS=104
 export HD_PROFILE_BUCKET_STATS=0
 ```
 
+## Archived Run Logs
+
+All raw run logs, telemetry (`gpu.csv`, `memory.csv`), and launch scripts from both the prior 2× H200 NVL backup and the 2× A100-40GB continuation are archived under `logs/`:
+
+- `logs/h200/`: prior 2× H200 NVL logs copied from `svp175-seed0-backup` (`pipeline.log`, `pipeline_zs141.log`, `pipeline_autocont_stdout.log`, `pipeline_round2.log`, `run_60_141.log`, `run_dh_141.log`, `gpu_power_60_141.log`, `gpu_power_dh_141.log`, `run4_142_143/`, and the interrupted spilling `csd143-raw/` run logs).
+- `logs/a100/`: complete 2× A100-40GB + 1 TiB RAM continuation logs, telemetry, and launch scripts (`csd143/`, `csd144/`, `csd144_dh/`, `csd145/`, `csd145_dh/`).
+- Verify log integrity from `logs/` with:
+  ```bash
+  sha256sum -c SHA256SUMS
+  ```
+
 ## Verification
 
 - `artifacts/basis-norms.tsv`: exact squared norms, Euclidean norms, and GH ratios for all 10 archived bases and 5 solutions.
