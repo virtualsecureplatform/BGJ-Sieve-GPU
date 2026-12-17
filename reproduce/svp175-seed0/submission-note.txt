@@ -1,0 +1,42 @@
+https://github.com/virtualsecureplatform/BGJ-Sieve-GPU (branches perf/h200-2gpu and perf/a100-2gpu-1TB)
+Two-machine run: preprocessing and sieving through CSD142 on Machine 1 (2x H200 NVL), followed by checkpoint transfer and continuation through CSD145 + dual-hash lifting on Machine 2 (2x A100 40GB + 1TB RAM).
+
+Machine 1 (Preprocessing and Sieving CSD 60-142):
+    Preprocessed by fplll LLL, pruned BKZ-60 (8 loops), and progressive 1-tour GPU pump-and-jump BKZ (dual hashing disabled during BKZ):
+        LLL: 18s
+        BKZ-60: 2m 36s
+        GPU BKZ-124 (BSD 100, D4F 24, jump 6): 24m 50s
+        GPU BKZ-134 (BSD 108, D4F 26, jump 6): 33m 21s
+        GPU BKZ-142 (BSD 116, D4F 26, jump 7): 54m 19s
+        GPU BKZ-148 (BSD 122, D4F 26, jump 8): 1h 30m 41s
+        GPU BKZ-152 (BSD 126, D4F 26, jump 8): 2h 34m 31s
+        Round 1 sieve + dual-hash on BKZ-152 (CSD 60-141: 8h 22m 34s; 6h DH141: 6h 02m 38s -> found 3522.25, inserted into basis): 14h 25m 12s
+        GPU BKZ-156 (BSD 130, D4F 26, jump 8, after inserting 3522.25): 5h 13m 36s
+    Sieving times on BKZ-156 basis (BGJ1/BGJ2, MLD 120):
+        CSD 60-141: 8h 22m 58s (2.057B vectors)
+        CSD 141-142 (resumed from CSD141 pool): 6h 16m 41s (2.376B vectors)
+    Zero runtime pool disk spill through CSD142 (GPU-native NVLink P2P BWC and 215GB HBM3e write-back pool cache enabled)
+    Peak GPU power (nvidia-smi sampling): 487.5W single GPU, 968.7W combined
+        AMD EPYC 9355 x2
+        NVIDIA H200 NVL 141GB x2
+        256GB RAM
+
+Machine 2 (Continuation CSD 142-145 and Final Dual-Hash):
+    Sieving times (BGJ2, MLD 120, resumed from Machine 1 CSD142 checkpoint):
+        CSD 142-143: 3h 42m 29s (2.743B vectors)
+        CSD 143-144: 3h 28m 15s (3.168B vectors)
+        CSD 144-145: 4h 10m 30s (3.658B vectors)
+    Dual-hash lifting (dh_final on CSD145 pool, 3.658B vectors, D4F 30):
+        45m search (6 batches): 55m 52s (best 3502.86, norm^2 12269995, 1.04977 GH; found 12m 33s into search / 22m 35s from launch)
+    Zero runtime disk spill through CSD145 (uncompressed pinned host RAM caches, 915 GiB peak RSS)
+    Peak GPU power (10s nvidia-smi sampling): 416.2W single GPU, 679.7W combined
+        Intel Xeon Silver 4216 x2
+        NVIDIA A100 PCIe 40GB x2
+        1TB RAM
+        4x 1TB WD_BLACK SN8100 NVMe RAID-0 (local checkpoint storage)
+
+Total active runtime (direct lineage):
+    Machine 1: 40h 19m 02s
+    Machine 2: 12h 17m 06s (11h 43m 49s to 3502.86)
+    Combined: 52h 36m 08s (52h 02m 51s to 3502.86)
+Runtimes exclude intermediate dual-hash tests (CSD141: 6h 04m 05s; CSD142: 6h 37m 37s, best 3506.58; CSD144: 36m 15s), interrupted CSD143 spill attempts on Machine 1, checkpoint transfer, and compilation.

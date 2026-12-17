@@ -40,13 +40,15 @@ has exact squared norm **12,269,995** (Euclidean norm **3502.855264**, rounded
 | Round 1 Sieve CSD 60 → 141 + DH | H200 | `bkz152.basis`, zero-spill CSD 60..141 + 6h DH | `3a09579` | `51911.61 s` (`14h 25m 12s`) | — | `solution-3638.txt` → `solution-3522.txt` (`1.0556 GH`, inserted into `bkz152_ins3522.basis`) |
 | 1-tour GPU BKZ-156 | H200 | `hd_sieve --task bkz --BSD 130 --D4F 26 --JUMP 8 --BDH 0` on `bkz152_ins3522.basis` | `3a09579` | `18816.43 s` (`5h 13m 36s`) | — | `bkz156.basis` (`3522.25`, `1.0556 GH`) |
 | Round 2 Sieve CSD 60 → 141 + DH | H200 | `bkz156.basis`, zero-spill CSD 60..141 + 6h DH | `3a09579` | `52023.11 s` (`14h 27m 03s`) | `28923.88 s` | `solution-3551.txt` (`1.0641 GH`) |
-| Run 5 Sieve CSD 141 → 142 + DH | H200 | Completed CSD 142 checkpoint (`290,009` chunks, `2.376B` vecs) + DH | `run5` | — | — | `solution-3507.txt` (`3506.58`, `1.0509 GH`) |
+| Run 5 Sieve CSD 141 → 142 | H200 | `hd_sieve --task sieve --CSD 141 --TSD 142 --MLD 120` (zero pool spill: `137 GiB` host + `2×107.5 GiB` HBM3e PWC) | `run5` | `22601.00 s` (`6h 16m 41s`) | `22072.68 s` (`6h 07m 53s`) | `2.376B` vecs (`290,009` chunks, `11,024` buc), `3550.55` |
+| Run 5 Dual-Hash CSD 142 (`ESD 33`) | H200 | `hd_sieve --task dh --POS 0` (`120+` batches, `>6869.3T` pairs, stopped SIGTERM) | `run5` | `23857.00 s` (`6h 37m 37s`) | — | `solution-3507.txt` (`3506.58`, `1.0509 GH`, hit at `4h 11m 41s` into DH) |
 | GPU Sieve CSD 142 → 143 | A100 | `hd_sieve --task sieve --CSD 142 --TSD 143 --MLD 120` (raw `455/224/48 GiB`, zero spill) | `878d48d` | `13349.00 s` (`3h 42m 29s`) | `12671.84 s` (`3h 31m 12s`) | `2.743B` vecs (`14,208` buc, `100.14%` sat) |
 | GPU Sieve CSD 143 → 144 | A100 | `hd_sieve --task sieve --CSD 143 --TSD 144 --MLD 120` (raw `520/280/48 GiB`, `batch0=128`, double-buf, 10 red, `kb=104`, `hbm0`, zero spill) | `92d3966` | `12495.00 s` (`3h 28m 15s`) | `11569.39 s` (`3h 12m 49s`) | `3.168B` vecs (`13,824` buc, `100.11%` sat) |
 | Dual-Hash CSD 144 (`ESD 31`) | A100 | `hd_sieve --task dh --POS 0` (`HD_DH_MAXTIME=1500`, 3 batches) | `92d3966` | `2175.00 s` (`36m 15s`) | — | `pos0 = 3609.06` (`1.082 GH`), `pos1 = 3469.70` (`1.050 GH`, `2508.0T` pairs) |
 | GPU Sieve CSD 144 → 145 | A100 | `hd_sieve --task sieve --CSD 144 --TSD 145 --MLD 120` (`POOL_HOST_VEC_MAX_DIM=145`, raw `550/240/36 GiB`, `batch0=128`, zero spill) | `4477a38` | `15030.00 s` (`4h 10m 30s`) | `14049.07 s` (`3h 54m 09s`) | `3.658B` vecs (`14,336` buc, `100.15%` sat) |
 | Dual-Hash CSD 145 (`ESD 30`) | A100 | `hd_sieve --task dh --POS 0` (`HD_DH_MAXTIME=2700`, 6 batches) | `4477a38` | `3352.00 s` (`55m 52s`) | — | **`3502.86`** (`1.0498 GH`, `4645.6T` pairs; hit **`12m 33s`** into DH) |
 | **Total A100 Continuation** | **A100** | **CSD 143 → 145 + DH144 + DH145 (from CSD 142 checkpoint)** | `878d48d`..`4477a38` | **`46401.00 s` (`12h 53m 21s`)** | **`38290.31 s` (`10h 38m 10s`)** | **`3502.855264` (`norm2 = 12,269,995`)** |
+| **Combined Direct Lineage** | **H200 + A100** | **LLL → BKZ-156 → CSD 60 → 145 + DH145 (excl. intermediate DH141/142/144)** | `3a09579`..`4477a38` | **`189368.11 s` (`52h 36m 08s`)** | **`89286.87 s` (`24h 48m 07s`)** | **`3502.855264` (`52h 02m 51s` to hit)** |
 
 ## GPU Power Consumption (`nvidia-smi` Sampling)
 
@@ -54,6 +56,8 @@ has exact squared norm **12,269,995** (Euclidean norm **3502.855264**, rounded
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Round 2 Sieve CSD 60 → 141 | 2× H200 NVL | 2 s | 14,709 | `485.6 W` / `226.6 W` | `485.6 W` / `225.6 W` | `968.7 W` / `452.2 W` | `65.2 °C` | `1785 MHz` |
 | Round 2 Dual-Hash CSD 141 | 2× H200 NVL | 2 s | 10,662 | `198.0 W` / `181.3 W` | `198.0 W` / `181.1 W` | `394.7 W` / `362.5 W` | `48.6 °C` | `1785 MHz` |
+| Run 5 Sieve CSD 141 → 142 | 2× H200 NVL | 10 s | 2,258 | `487.5 W` / `167.0 W` | `487.3 W` / `166.3 W` | `954.8 W` / `333.3 W` | — | — |
+| Run 5 Dual-Hash CSD 142 | 2× H200 NVL | 10 s | 2,384 | `194.2 W` / `180.8 W` | `204.0 W` / `180.6 W` | `387.0 W` / `361.5 W` | — | — |
 | GPU Sieve CSD 142 → 143 | 2× A100-40GB | 10 s | 1,334 | `369.3 W` / `152.1 W` | `369.4 W` / `161.9 W` | `612.7 W` / `314.0 W` | — | — |
 | GPU Sieve CSD 143 → 144 | 2× A100-40GB | 10 s | 1,247 | `416.2 W` / `172.8 W` | `367.2 W` / `176.4 W` | `679.7 W` / `349.2 W` | — | — |
 | GPU Sieve CSD 144 → 145 | 2× A100-40GB | 10 s | 1,499 | `367.8 W` / `178.8 W` | `367.1 W` / `182.7 W` | `622.4 W` / `361.6 W` | — | — |
@@ -97,7 +101,7 @@ export HD_PROFILE_BUCKET_STATS=0
 
 All raw run logs, telemetry (`gpu.csv`, `memory.csv`), and launch scripts from both the prior 2× H200 NVL backup and the 2× A100-40GB continuation are archived under `logs/`:
 
-- `logs/h200/`: prior 2× H200 NVL logs copied from `svp175-seed0-backup` (`pipeline.log`, `pipeline_zs141.log`, `pipeline_autocont_stdout.log`, `pipeline_round2.log`, `run_60_141.log`, `run_dh_141.log`, `gpu_power_60_141.log`, `gpu_power_dh_141.log`, `run4_142_143/`, and the interrupted spilling `csd143-raw/` run logs).
+- `logs/h200/`: prior 2× H200 NVL logs copied from `svp175-seed0-backup` (`pipeline.log`, `pipeline_zs141.log`, `pipeline_autocont_stdout.log`, `pipeline_round2.log`, `run_60_141.log`, `run_dh_141.log`, `gpu_power_60_141.log`, `gpu_power_dh_141.log`, `run4_142_143/`, `run5_142/`, and the interrupted spilling `csd143-raw/` run logs).
 - `logs/a100/`: complete 2× A100-40GB + 1 TiB RAM continuation logs, telemetry, and launch scripts (`csd143/`, `csd144/`, `csd144_dh/`, `csd145/`, `csd145_dh/`).
 - Verify log integrity from `logs/` with:
   ```bash

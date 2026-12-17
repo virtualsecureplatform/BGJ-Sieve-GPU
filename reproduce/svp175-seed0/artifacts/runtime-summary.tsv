@@ -11,13 +11,15 @@ gpu_dh141_r1_p1	Round 1 Dual-Hash CSD 141 Pass 1 (6h)	21757.69	0.00	0.00	2x H200
 gpu_bkz156	bkz152_ins3522.basis -> bkz156.basis	18816.43	0.00	0.00	2x H200 NVL, 1-tour GPU BKZ --BSD 130 --D4F 26 --JUMP 8 --BDH 0; ||b0||=3522.25 (1.0556 GH)
 gpu_sieve_r2_60_141	Round 2 CSD 60..141 on bkz156.basis	30177.99	28923.88	535290.77	2x H200 NVL zero-spill (137 GiB host + 2x84 GiB HBM3e PWC); best 3550.53 (1.0641 GH, solution-3551.txt)
 gpu_dh141_r2	Round 2 Dual-Hash CSD 141 (6h)	21845.12	0.00	0.00	2x H200 NVL on bkz156 CSD 141 pool; best 3550.53 (1.0641 GH)
-gpu_sieve_141_142_h200	Run 5 CSD 141->142 + DH on H200	0.00	0.00	0.00	2x H200 NVL (completed CSD 142 checkpoint archived to csd143-raw: 290,009 chunks, 2.376B vecs); DH found 3506.58 (1.0509 GH, solution-3507.txt)
+gpu_sieve_141_142_h200	Run 5 CSD 141->142 (--CSD 141 --TSD 142 --MLD 120)	22601.00	22072.68	180527.49	2x H200 NVL zero-pool-spill (137 GiB host + 2x107.5 GiB HBM3e PWC); 11,024 buckets, 2.376B vecs (290,009 chunks); best 3550.55
+gpu_dh142_h200	Run 5 Dual-Hash CSD 142 (POS 0, ESD 33)	23857.00	0.00	0.00	2x H200 NVL (120+ batches, >6869.3T pairs, stopped SIGTERM rc=143); found 3506.58 (1.0509 GH, solution-3507.txt) at 4h 11m 41s into DH
 gpu_sieve_142_143_a100	CSD 142->143 (--CSD 142 --TSD 143 --MLD 120)	13349.00	12671.84	266224.08	2x A100-40GB + 1 TiB RAM + 4x NVMe RAID-0, zero spill (commit 878d48d); 14,208 buckets, 2.743B vecs, 100.14% sat
 gpu_sieve_143_144_a100	CSD 143->144 (--CSD 143 --TSD 144 --MLD 120)	12495.00	11569.39	212875.07	2x A100-40GB + 1 TiB RAM, optimized batch0=128 double-buf r10 kb104 hbm0, zero spill (commit 92d3966); 13,824 buckets, 3.168B vecs, 100.11% sat
 gpu_dh144_a100	Dual-Hash CSD 144 (--task dh --POS 0, ESD 31)	2175.00	0.00	67591.85	2x A100-40GB (HD_DH_MAXTIME=1500, 3 batches, 1280 buckets, 2508.021T pairs, 35.994G lifts); pos0=3609.06 (1.082 GH), pos1=3469.70 (1.050 GH)
 gpu_sieve_144_145_a100	CSD 144->145 (--CSD 144 --TSD 145 --MLD 120)	15030.00	14049.07	195607.28	2x A100-40GB + 1 TiB RAM, POOL_HOST_VEC_MAX_DIM=145, 550/240/36 GiB, zero spill (commit 4477a38); 14,336 buckets, 3.658B vecs, 100.15% sat
 gpu_dh145_a100	Dual-Hash CSD 145 (--task dh --POS 0, ESD 30)	3352.00	0.00	129733.06	2x A100-40GB (HD_DH_MAXTIME=2700, 6 batches, 1792 buckets, 4645.637T pairs, 74.063G lifts); SOLVED 3502.86 (1.0498 GH, norm2=12269995, hit 12m 33s into DH)
 total_a100_continuation	2x A100 continuation (CSD 143..145 + DH144 + DH145)	46401.00	38290.31	872031.34	12h 53m 21s total A100 wall (10h 38m 10s pure sieve CSD 143+144+145)
+total_direct_lineage	End-to-end direct lineage (H200 LLL..CSD142 + A100 CSD143..145 + DH145)	189368.11	89286.87	0.00	52h 36m 08s combined wall (40h 19m 02s H200 + 12h 17m 06s A100; 52h 02m 51s to 3502.86); excludes intermediate DH141/142/144 tests
 
 csd	algo	sieve_seconds	cpu_seconds	source_log
 60	bgj1_Sieve_hd	0.27	5.12	run_60_141.log
@@ -102,6 +104,7 @@ csd	algo	sieve_seconds	cpu_seconds	source_log
 139	bgj2_Sieve_hd	4018.78	75240.33	run_60_141.log
 140	bgj2_Sieve_hd	5480.73	101213.17	run_60_141.log
 141	bgj2_Sieve_hd	10005.56	174218.16	run_60_141.log
+142	bgj2_Sieve_hd	22072.68	180527.49	run5_142/sieve142.log
 143	bgj2_Sieve_hd	12671.84	266224.08	sieve143.log
 144	bgj2_Sieve_hd	11569.39	212875.07	sieve144.log
 145	bgj2_Sieve_hd	14049.07	195607.28	sieve145.log
