@@ -1,0 +1,69 @@
+SVP Challenge dim=175, seed=0
+det(input.raw) = 61327293478598054390077196925060344401063376225762803363363884613227098884759419148998510965026292433632045497384571363180564365340553472381505734810053275616571982701179113981328379879059198063739737131041083022694173420420871154901886443755019402105177268170222418605377172760121396418025683133863415237373138215267166706106064059788011669415620006071462322512485853486500086955436666059039890231484923797437215321284816584027204753768083103100691004178617193637458520925150333711749499119659018488074062465996708650360295441 (1750 bits)
+GH(L_175_0) = 3336.78700595
+
+[input.raw] rows=175 all_rows_in_lattice=True
+  mod 1000000007: det=732988823 raw=732988823 match=True (sign=+1)
+  mod 1000000009: det=981023598 raw=981023598 match=True (sign=+1)
+  mod 1000000021: det=788251233 raw=788251233 match=True (sign=+1)
+  mod 1000000033: det=157775074 raw=157775074 match=True (sign=+1)
+
+[lll.basis] rows=175 all_rows_in_lattice=True
+  mod 1000000007: det=267011184 raw=732988823 match=True (sign=-1)
+  mod 1000000009: det=18976411 raw=981023598 match=True (sign=-1)
+  mod 1000000021: det=211748788 raw=788251233 match=True (sign=-1)
+  mod 1000000033: det=842224959 raw=157775074 match=True (sign=-1)
+
+[bkz60.basis] rows=175 all_rows_in_lattice=True
+  mod 1000000007: det=732988823 raw=732988823 match=True (sign=+1)
+  mod 1000000009: det=981023598 raw=981023598 match=True (sign=+1)
+  mod 1000000021: det=788251233 raw=788251233 match=True (sign=+1)
+  mod 1000000033: det=157775074 raw=157775074 match=True (sign=+1)
+
+[bkz124.basis] rows=175 all_rows_in_lattice=True
+  mod 1000000007: det=267011184 raw=732988823 match=True (sign=-1)
+  mod 1000000009: det=18976411 raw=981023598 match=True (sign=-1)
+  mod 1000000021: det=211748788 raw=788251233 match=True (sign=-1)
+  mod 1000000033: det=842224959 raw=157775074 match=True (sign=-1)
+
+[bkz134.basis] rows=175 all_rows_in_lattice=True
+  mod 1000000007: det=732988823 raw=732988823 match=True (sign=+1)
+  mod 1000000009: det=981023598 raw=981023598 match=True (sign=+1)
+  mod 1000000021: det=788251233 raw=788251233 match=True (sign=+1)
+  mod 1000000033: det=157775074 raw=157775074 match=True (sign=+1)
+
+[bkz142.basis] rows=175 all_rows_in_lattice=True
+  mod 1000000007: det=732988823 raw=732988823 match=True (sign=+1)
+  mod 1000000009: det=981023598 raw=981023598 match=True (sign=+1)
+  mod 1000000021: det=788251233 raw=788251233 match=True (sign=+1)
+  mod 1000000033: det=157775074 raw=157775074 match=True (sign=+1)
+
+[bkz148.basis] rows=175 all_rows_in_lattice=True
+  mod 1000000007: det=267011184 raw=732988823 match=True (sign=-1)
+  mod 1000000009: det=18976411 raw=981023598 match=True (sign=-1)
+  mod 1000000021: det=211748788 raw=788251233 match=True (sign=-1)
+  mod 1000000033: det=842224959 raw=157775074 match=True (sign=-1)
+
+[bkz152.basis] rows=175 all_rows_in_lattice=True
+  mod 1000000007: det=732988823 raw=732988823 match=True (sign=+1)
+  mod 1000000009: det=981023598 raw=981023598 match=True (sign=+1)
+  mod 1000000021: det=788251233 raw=788251233 match=True (sign=+1)
+  mod 1000000033: det=157775074 raw=157775074 match=True (sign=+1)
+
+[bkz152_ins3522.basis] rows=175 all_rows_in_lattice=True
+  mod 1000000007: det=732988823 raw=732988823 match=True (sign=+1)
+  mod 1000000009: det=981023598 raw=981023598 match=True (sign=+1)
+  mod 1000000021: det=788251233 raw=788251233 match=True (sign=+1)
+  mod 1000000033: det=157775074 raw=157775074 match=True (sign=+1)
+
+[bkz156.basis] rows=175 all_rows_in_lattice=True
+  mod 1000000007: det=267011184 raw=732988823 match=True (sign=-1)
+  mod 1000000009: det=18976411 raw=981023598 match=True (sign=-1)
+  mod 1000000021: det=211748788 raw=788251233 match=True (sign=-1)
+  mod 1000000033: det=842224959 raw=157775074 match=True (sign=-1)
+
+[solution-3638.txt] exact_in_lattice=True nonzero=True norm2=13236721 norm=3638.230476 rounded=3638 gh_ratio=1.090339
+[solution-3551.txt] exact_in_lattice=True nonzero=True norm2=12606232 norm=3550.525595 rounded=3551 gh_ratio=1.064055
+[solution-3522.txt] exact_in_lattice=True nonzero=True norm2=12406234 norm=3522.248430 rounded=3522 gh_ratio=1.055581
+[solution-3507.txt] exact_in_lattice=True nonzero=True norm2=12296107 norm=3506.580528 rounded=3507 gh_ratio=1.050885
+[solution-3503.txt] exact_in_lattice=True nonzero=True norm2=12269995 norm=3502.855264 rounded=3503 gh_ratio=1.049769
