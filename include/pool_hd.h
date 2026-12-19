@@ -136,10 +136,15 @@ struct generic_logger_t {
         if (this->log_thread) this->err("logger_t::start: logger already started");
         else this->log_thread = new std::thread([this](){
             double elapsed = 0.0;
+            double report_dur = AUTO_REPORT_DURATION;
+            if (const char *env = getenv("HD_AUTO_REPORT_SEC")) {
+                double v = atof(env);
+                if (v >= 10.0) report_dur = v;
+            }
             while (!this->_stop_log) {
                 usleep(100000);
                 elapsed += 0.1;
-                if (elapsed > AUTO_REPORT_DURATION) {
+                if (elapsed > report_dur) {
                     elapsed = 0.0;
                     this->report(this->_curr_keyfunc);
                 }

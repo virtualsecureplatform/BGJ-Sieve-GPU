@@ -427,20 +427,29 @@ int red_traits_t::num_threads(int CSD, int ESD, int strategy) {
         limit = BGJ4_RED_DEFAULT_NUM_THREADS;
     }
     
+    static const uint64_t red_gram_slimit = []() -> uint64_t {
+        const char *env = getenv("HD_RED_GRAM_SLIMIT_GB");
+        if (env && env[0]) {
+            double gb = atof(env);
+            if (gb >= 4.0) return (uint64_t)(gb * (double)(1ULL << 30));
+        }
+        return RED_GRAM_SLIMIT;
+    }();
     int ret = 0;
     if (strategy == Reducer_t::strategy_bgj3l || strategy == Reducer_t::strategy_bgj4) {
         double threads_per_buc = strategy == Reducer_t::strategy_bgj3l ? BGJ3L_DEFAULT_THREADS_PER_BUC : BGJ4_DEFAULT_THREADS_PER_BUC;
-        ret = floor(RED_GRAM_SLIMIT * (double)hw::gpu_num / exp_gram_per_thread / threads_per_buc);
+        ret = floor(red_gram_slimit * (double)hw::gpu_num / exp_gram_per_thread / threads_per_buc);
     } else {
-        long threads_per_device = floor(RED_GRAM_SLIMIT / exp_gram_per_thread);
+        long threads_per_device = floor(red_gram_slimit / exp_gram_per_thread);
         ret = threads_per_device * hw::gpu_num;
     }    
 
     if (limit < ret) ret = limit;
-    if (strategy == Reducer_t::strategy_bgj2 && ret < limit) {
+    if ((strategy == Reducer_t::strategy_bgj2 || strategy == Reducer_t::strategy_bgj3) && ret < limit) {
         fprintf(stderr,
-                "[Warning] BGJ2 reducer workers limited to %d by the %.2f GiB/GPU memory budget (requested %d)\n",
-                ret, RED_GRAM_SLIMIT / (double)(1ULL << 30), limit);
+                "[Warning] BGJ%d reducer workers limited to %d by the %.2f GiB/GPU memory budget (requested %d)\n",
+                strategy == Reducer_t::strategy_bgj2 ? 2 : 3,
+                ret, red_gram_slimit / (double)(1ULL << 30), limit);
     }
     return ret;
 }
@@ -5317,7 +5326,11 @@ int Reducer_t::auto_bgj_params_set(int bgj) {
 
     if (!this->_ssd_slimit) this->_ssd_slimit  = SWC_SSD_SLIMIT;
     if (!this->_dram_slimit) this->_dram_slimit = SWC_DRAM_SLIMIT;
-    if (!this->_gram_slimit) this->_gram_slimit = RED_GRAM_SLIMIT;
+    if (!this->_gram_slimit) {
+        const char *env = getenv("HD_RED_GRAM_SLIMIT_GB");
+        double gb = (env && env[0]) ? atof(env) : 0.0;
+        this->_gram_slimit = (gb >= 4.0) ? (uint64_t)(gb * (double)(1ULL << 30)) : RED_GRAM_SLIMIT;
+    }
 
     double exp_chunk_nbytes = (14. + _pool->CSD) * Pool_hd_t::chunk_max_nvecs;
 
@@ -5349,6 +5362,10 @@ int Reducer_t::auto_bgj_params_set(int bgj) {
         this->_alpha2   = BGJ3_DEFAULT_ALPHA2;
         this->_batch2   = BGJ3_DEFAULT_BATCH2;
         this->bgj3_repeat = ceil(2.5 * pow(2.0, 0.07 * CSD) / 512.0);
+        if (const char *env = getenv("HD_BGJ3_REPEAT")) {
+            int v = atoi(env);
+            if (v >= 1 && v <= 32) this->bgj3_repeat = v;
+        }
 
         this->_threads_per_buc = BGJ3_DEFAULT_THREADS_PER_BUC;
     }
