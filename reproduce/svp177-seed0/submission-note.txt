@@ -1,0 +1,22 @@
+https://github.com/virtualsecureplatform/BGJ-Sieve-GPU/tree/perf/a100-2gpu-1TB
+Single-machine run on 2x NVIDIA A100 PCIe 40GB + 1TB RAM with zero runtime disk spill through CSD146.
+
+Preprocessed by fplll PotLLL (heuristic, MPFR 256-bit), pruned BKZ-60 (8 loops), and a pnj-BKZ simulator-guided sparse 4-stage 1-tour GPU pump-and-jump BKZ schedule (dual hashing disabled during BKZ):
+    PotLLL: 12m 58s
+    BKZ-60: 5m 07s
+    GPU BKZ-124 (BSD 100, D4F 24, jump 9): 40m 15s
+    GPU BKZ-142 (BSD 116, D4F 26, jump 9): 1h 34m 32s
+    GPU BKZ-152 (BSD 126, D4F 26, jump 9): 5h 12m 42s
+    GPU BKZ-158 (BSD 132, D4F 26, jump 9): 14h 51m 49s (b_0 = 3969.94, shortest row b_2 = 3966.87)
+Sieving times (BGJ1/BGJ2, MLD 120):
+    CSD 60-145: 18h 10m 54s (3.658B vectors, best single-vector lift 3612.82)
+    CSD 145-146 (resumed from CSD145 pool): 7h 09m 20s (4.224B vectors, best single-vector lift 3603.24)
+Dual-hash lifting (dh_final on CSD146 pool, 4.224B vectors, D4F 31):
+    90m search (13 batches, 9787.3T pairs): 1h 50m 53s (best 3516.99, norm^2 12369195, 1.04894 GH; found 1h 29m 31s into search / 1h 42m 35s from launch)
+Total active runtime: 49h 48m 30s (49h 40m 12s to 3516.99; excludes interrupted config adjustments, smoke tests, and compilation)
+Zero runtime disk spill through CSD146 (uncompressed pinned host RAM caches, 640GB PWC / 160GB BWC, 927 GiB peak RSS)
+Peak GPU power (10s nvidia-smi sampling across all GPU stages): 405.8W single GPU, 734.4W combined (354.0W combined average)
+    Intel Xeon Silver 4216 x2
+    NVIDIA A100 PCIe 40GB x2
+    1TB RAM
+    4x 1TB WD_BLACK SN8100 NVMe RAID-0 (local checkpoint storage)

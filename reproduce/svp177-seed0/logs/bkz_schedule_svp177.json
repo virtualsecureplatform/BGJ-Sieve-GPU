@@ -1,0 +1,30 @@
+{
+  "name": "svp177-seed0-a100x2-sparse-bkz158",
+  "target_norm2": 12394198,
+  "defaults": {
+    "dual_hash_ratio": 0,
+    "tours": 1
+  },
+  "stages": [
+    {
+      "sieve_dimension": 100,
+      "d4f": 24,
+      "jump": 9
+    },
+    {
+      "sieve_dimension": 116,
+      "d4f": 26,
+      "jump": 9
+    },
+    {
+      "sieve_dimension": 126,
+      "d4f": 26,
+      "jump": 9
+    },
+    {
+      "sieve_dimension": 132,
+      "d4f": 26,
+      "jump": 9
+    }
+  ]
+}

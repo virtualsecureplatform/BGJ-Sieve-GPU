@@ -1,0 +1,47 @@
+# SVP-177 seed 0 determinant & lattice membership verification against input.raw (p_bits=1770, GH=3352.894743)
+## lll.basis
+determinant_check prime=1000000007 reference=982104701 candidate=17895306 status=ok
+determinant_check prime=1000000009 reference=272672677 candidate=727327332 status=ok
+determinant_check prime=998244353 reference=144529357 candidate=853714996 status=ok
+determinant_check prime=2147483647 reference=1279970870 candidate=867512777 status=ok
+## lll_bkz60.basis
+determinant_check prime=1000000007 reference=982104701 candidate=17895306 status=ok
+determinant_check prime=1000000009 reference=272672677 candidate=727327332 status=ok
+determinant_check prime=998244353 reference=144529357 candidate=853714996 status=ok
+determinant_check prime=2147483647 reference=1279970870 candidate=867512777 status=ok
+## potlll.basis
+determinant_check prime=1000000007 reference=982104701 candidate=17895306 status=ok
+determinant_check prime=1000000009 reference=272672677 candidate=727327332 status=ok
+determinant_check prime=998244353 reference=144529357 candidate=853714996 status=ok
+determinant_check prime=2147483647 reference=1279970870 candidate=867512777 status=ok
+## potlll_bkz60.basis
+determinant_check prime=1000000007 reference=982104701 candidate=982104701 status=ok
+determinant_check prime=1000000009 reference=272672677 candidate=272672677 status=ok
+determinant_check prime=998244353 reference=144529357 candidate=144529357 status=ok
+determinant_check prime=2147483647 reference=1279970870 candidate=1279970870 status=ok
+## bkz124.basis
+determinant_check prime=1000000007 reference=982104701 candidate=982104701 status=ok
+determinant_check prime=1000000009 reference=272672677 candidate=272672677 status=ok
+determinant_check prime=998244353 reference=144529357 candidate=144529357 status=ok
+determinant_check prime=2147483647 reference=1279970870 candidate=1279970870 status=ok
+## bkz142.basis
+determinant_check prime=1000000007 reference=982104701 candidate=982104701 status=ok
+determinant_check prime=1000000009 reference=272672677 candidate=272672677 status=ok
+determinant_check prime=998244353 reference=144529357 candidate=144529357 status=ok
+determinant_check prime=2147483647 reference=1279970870 candidate=1279970870 status=ok
+## bkz152.basis
+determinant_check prime=1000000007 reference=982104701 candidate=17895306 status=ok
+determinant_check prime=1000000009 reference=272672677 candidate=727327332 status=ok
+determinant_check prime=998244353 reference=144529357 candidate=853714996 status=ok
+determinant_check prime=2147483647 reference=1279970870 candidate=867512777 status=ok
+## bkz158.basis
+determinant_check prime=1000000007 reference=982104701 candidate=982104701 status=ok
+determinant_check prime=1000000009 reference=272672677 candidate=272672677 status=ok
+determinant_check prime=998244353 reference=144529357 candidate=144529357 status=ok
+determinant_check prime=2147483647 reference=1279970870 candidate=1279970870 status=ok
+## solution-3613.txt
+hnf_membership=ok mod_p=0 gcd=1 norm2=13052450 norm=3612.817460 gh_ratio=1.077522
+## solution-3603.txt
+hnf_membership=ok mod_p=0 gcd=1 norm2=12983372 norm=3603.244649 gh_ratio=1.074667
+## solution-3517.txt
+hnf_membership=ok mod_p=0 gcd=1 norm2=12369195 norm=3516.986636 gh_ratio=1.048940

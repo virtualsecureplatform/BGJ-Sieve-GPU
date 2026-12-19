@@ -1,0 +1,100 @@
+stage	detail	wall_seconds	sieve_seconds	cpu_seconds	notes
+fplll_potlll	input.raw -> potlll.basis	778.02	0.00	778.02	fplll 5.5.0 -a potlll -m heuristic -f mpfr -p 256; ||b0||=13739.00 (4.0977 GH)
+fplll_bkz60	potlll.basis -> potlll_bkz60.basis	307.26	0.00	307.26	fplll 5.5.0 -a bkz -b 60 -s default.json -bkzmaxloops 8; ||b0||=7682.30 (2.2912 GH)
+gpu_bkz124	potlll_bkz60.basis -> bkz124.basis	2415.00	0.00	0.00	2x A100-40GB, 1-tour GPU BKZ --BSD 100 --D4F 24 --JUMP 9 --BDH 0; ||b0||=5707.04 (1.7021 GH)
+gpu_bkz142	bkz124.basis -> bkz142.basis	5672.00	0.00	0.00	2x A100-40GB, 1-tour GPU BKZ --BSD 116 --D4F 26 --JUMP 9 --BDH 0; ||b0||=4564.92 (1.3615 GH)
+gpu_bkz152	bkz142.basis -> bkz152.basis	18762.00	0.00	0.00	2x A100-40GB, 1-tour GPU BKZ --BSD 126 --D4F 26 --JUMP 9 --BDH 0; ||b0||=4296.76 (1.2815 GH)
+gpu_bkz158	bkz152.basis -> bkz158.basis	53509.00	0.00	0.00	2x A100-40GB, 1-tour GPU BKZ --BSD 132 --D4F 26 --JUMP 9 --BDH 0; ||b0||=3969.94, min_row b_2=3966.87 (1.1831 GH)
+gpu_sieve_60_145	CSD 60->145 on bkz158.basis (--TSD 145 --MLD 120)	65454.00	62631.57	1108159.71	2x A100-40GB + 1 TiB RAM, zero spill (arena=592G, bwc=240G, batch0=128); 3.658B vecs; best lift 3612.82 (1.0775 GH)
+gpu_sieve_145_146	CSD 145->146 (--CSD 145 --TSD 146 --MLD 120)	25760.00	24564.61	522142.64	2x A100-40GB + 1 TiB RAM, zero spill (pwc=640G, arena=678G, bwc=160G, batch0=64); 4.224B vecs (100.09% sat); HWM RSS 927.2 GiB; best lift 3603.24 (1.0747 GH)
+gpu_dh146	Dual-Hash CSD 146 (--task dh --POS 0, ESD 31)	6653.00	0.00	279389.28	2x A100-40GB (HD_DH_MAXTIME=5400, 9787.3T pairs, 138.121G lifts); SOLVED 3516.99 (1.048940 GH, norm2=12369195, hit 89m 31s into DH)
+total_end_to_end	Single-machine end-to-end (PotLLL -> BKZ-158 -> CSD 60..146 -> DH146)	179310.28	87196.18	0.00	49h 48m 30s active wall (49h 40m 12s to 3516.99; zero runtime disk spill)
+
+csd	algo	sieve_seconds	cpu_seconds	source_log
+60	bgj1_Sieve_hd	0.93	12.24	csd60_145/sieve145.log
+61	bgj1_Sieve_hd	0.35	1.07	csd60_145/sieve145.log
+62	bgj1_Sieve_hd	0.35	1.62	csd60_145/sieve145.log
+63	bgj1_Sieve_hd	0.35	1.44	csd60_145/sieve145.log
+64	bgj1_Sieve_hd	0.32	1.48	csd60_145/sieve145.log
+65	bgj1_Sieve_hd	0.36	2.05	csd60_145/sieve145.log
+66	bgj1_Sieve_hd	0.31	1.43	csd60_145/sieve145.log
+67	bgj1_Sieve_hd	0.34	1.86	csd60_145/sieve145.log
+68	bgj1_Sieve_hd	0.38	2.79	csd60_145/sieve145.log
+69	bgj1_Sieve_hd	0.29	1.06	csd60_145/sieve145.log
+70	bgj1_Sieve_hd	0.33	2.42	csd60_145/sieve145.log
+71	bgj1_Sieve_hd	0.31	2.04	csd60_145/sieve145.log
+72	bgj1_Sieve_hd	0.30	2.08	csd60_145/sieve145.log
+73	bgj1_Sieve_hd	0.32	2.24	csd60_145/sieve145.log
+74	bgj1_Sieve_hd	0.33	2.92	csd60_145/sieve145.log
+75	bgj1_Sieve_hd	0.30	2.20	csd60_145/sieve145.log
+76	bgj1_Sieve_hd	0.31	2.97	csd60_145/sieve145.log
+77	bgj1_Sieve_hd	0.28	2.12	csd60_145/sieve145.log
+78	bgj1_Sieve_hd	0.29	2.65	csd60_145/sieve145.log
+79	bgj1_Sieve_hd	0.31	3.25	csd60_145/sieve145.log
+80	bgj1_Sieve_hd	0.28	2.69	csd60_145/sieve145.log
+81	bgj1_Sieve_hd	0.31	3.52	csd60_145/sieve145.log
+82	bgj1_Sieve_hd	0.36	4.38	csd60_145/sieve145.log
+83	bgj1_Sieve_hd	0.33	3.98	csd60_145/sieve145.log
+84	bgj1_Sieve_hd	0.31	4.06	csd60_145/sieve145.log
+85	bgj1_Sieve_hd	0.33	5.25	csd60_145/sieve145.log
+86	bgj1_Sieve_hd	0.47	6.28	csd60_145/sieve145.log
+87	bgj1_Sieve_hd	0.49	6.70	csd60_145/sieve145.log
+88	bgj1_Sieve_hd	0.54	7.55	csd60_145/sieve145.log
+89	bgj1_Sieve_hd	0.53	7.64	csd60_145/sieve145.log
+90	bgj1_Sieve_hd	0.69	10.94	csd60_145/sieve145.log
+91	bgj1_Sieve_hd	0.57	8.65	csd60_145/sieve145.log
+92	bgj1_Sieve_hd	0.70	11.98	csd60_145/sieve145.log
+93	bgj1_Sieve_hd	0.83	15.20	csd60_145/sieve145.log
+94	bgj1_Sieve_hd	0.73	13.23	csd60_145/sieve145.log
+95	bgj1_Sieve_hd	0.90	17.61	csd60_145/sieve145.log
+96	bgj1_Sieve_hd	0.94	21.18	csd60_145/sieve145.log
+97	bgj1_Sieve_hd	1.03	23.00	csd60_145/sieve145.log
+98	bgj1_Sieve_hd	1.23	29.98	csd60_145/sieve145.log
+99	bgj1_Sieve_hd	1.32	31.39	csd60_145/sieve145.log
+100	bgj1_Sieve_hd	1.42	38.56	csd60_145/sieve145.log
+101	bgj1_Sieve_hd	1.53	42.13	csd60_145/sieve145.log
+102	bgj1_Sieve_hd	2.40	46.18	csd60_145/sieve145.log
+103	bgj1_Sieve_hd	2.11	64.29	csd60_145/sieve145.log
+104	bgj1_Sieve_hd	3.20	64.56	csd60_145/sieve145.log
+105	bgj1_Sieve_hd	3.50	67.31	csd60_145/sieve145.log
+106	bgj1_Sieve_hd	3.81	79.19	csd60_145/sieve145.log
+107	bgj1_Sieve_hd	4.81	97.24	csd60_145/sieve145.log
+108	bgj1_Sieve_hd	6.07	130.85	csd60_145/sieve145.log
+109	bgj1_Sieve_hd	6.61	140.42	csd60_145/sieve145.log
+110	bgj1_Sieve_hd	7.90	177.52	csd60_145/sieve145.log
+111	bgj1_Sieve_hd	8.72	197.55	csd60_145/sieve145.log
+112	bgj2_Sieve_hd	10.87	249.14	csd60_145/sieve145.log
+113	bgj2_Sieve_hd	8.99	196.95	csd60_145/sieve145.log
+114	bgj2_Sieve_hd	14.14	331.96	csd60_145/sieve145.log
+115	bgj2_Sieve_hd	13.49	306.07	csd60_145/sieve145.log
+116	bgj2_Sieve_hd	18.50	412.97	csd60_145/sieve145.log
+117	bgj2_Sieve_hd	21.04	473.20	csd60_145/sieve145.log
+118	bgj2_Sieve_hd	24.38	548.90	csd60_145/sieve145.log
+119	bgj2_Sieve_hd	32.12	709.63	csd60_145/sieve145.log
+120	bgj2_Sieve_hd	41.74	932.01	csd60_145/sieve145.log
+121	bgj2_Sieve_hd	45.64	1023.58	csd60_145/sieve145.log
+122	bgj2_Sieve_hd	74.55	1281.71	csd60_145/sieve145.log
+123	bgj2_Sieve_hd	86.70	1455.28	csd60_145/sieve145.log
+124	bgj2_Sieve_hd	95.32	1628.77	csd60_145/sieve145.log
+125	bgj2_Sieve_hd	111.97	1900.32	csd60_145/sieve145.log
+126	bgj2_Sieve_hd	149.54	2586.56	csd60_145/sieve145.log
+127	bgj2_Sieve_hd	198.02	3291.15	csd60_145/sieve145.log
+128	bgj2_Sieve_hd	218.11	3721.79	csd60_145/sieve145.log
+129	bgj2_Sieve_hd	275.26	4637.96	csd60_145/sieve145.log
+130	bgj2_Sieve_hd	350.15	6079.24	csd60_145/sieve145.log
+131	bgj2_Sieve_hd	456.99	7835.69	csd60_145/sieve145.log
+132	bgj2_Sieve_hd	516.96	9208.76	csd60_145/sieve145.log
+133	bgj2_Sieve_hd	694.42	10996.30	csd60_145/sieve145.log
+134	bgj2_Sieve_hd	914.44	14193.04	csd60_145/sieve145.log
+135	bgj2_Sieve_hd	1080.80	23368.16	csd60_145/sieve145.log
+136	bgj2_Sieve_hd	1356.03	29043.06	csd60_145/sieve145.log
+137	bgj2_Sieve_hd	1762.40	34557.12	csd60_145/sieve145.log
+138	bgj2_Sieve_hd	2123.30	37891.21	csd60_145/sieve145.log
+139	bgj2_Sieve_hd	2792.00	42835.76	csd60_145/sieve145.log
+140	bgj2_Sieve_hd	3535.99	51098.07	csd60_145/sieve145.log
+141	bgj2_Sieve_hd	5144.55	119198.11	csd60_145/sieve145.log
+142	bgj2_Sieve_hd	6675.47	141559.68	csd60_145/sieve145.log
+143	bgj2_Sieve_hd	8516.42	156921.51	csd60_145/sieve145.log
+144	bgj2_Sieve_hd	10972.02	185746.72	csd60_145/sieve145.log
+145	bgj2_Sieve_hd	14227.24	210506.42	csd60_145/sieve145.log
+146	bgj2_Sieve_hd	24564.61	522142.64	csd146/sieve146.log

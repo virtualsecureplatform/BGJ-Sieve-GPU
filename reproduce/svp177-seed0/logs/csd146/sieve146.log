@@ -1,0 +1,696 @@
+[run_a100x2] mode=sieve work_dir=/mnt/nvme_raid0/bgj-sieve-gpu/work/svp177_seed0/sieve_csd146
+Cmd: /home/work-bleaker/kmatsuoka/sources/SVP-workspace/BGJ-Sieve-GPU/app/hd_sieve --task sieve --input /mnt/nvme_raid0/bgj-sieve-gpu/work/svp177_seed0/L_177_0.bkz158.pre --CSD 145 --TSD 146 --MLD 120 
+[rss] epoch_ms=1797642741989 phase=allocator_ready csd=-1 rss_gib=838.350 hwm_gib=838.350 available_gib=134.555
+[cache] runtime PWC cap 639.999 GiB (519418 chunks)
+Pool device workers: 12 (HD_POOL_BUFFER_CACHE=1)
+[cache] runtime PWC cap 639.999 GiB (519418 chunks)
+[36m[pool|26-12-19 01:12:22.308] [0menter keyfunc load[0m
+[36m[pool|26-12-19 01:14:49.459] load: 3657702527 vectors loaded to 446497 chunks[0m
+[36m[pool|26-12-19 01:15:16.622] load: 446497 / 446497 chunks done, elapsed: 174.313s, cpu: 2972.480s(avg: 17.05), 12 thread(s) working, bw: 3.11 GB/s[0m
+[36m[pool|26-12-19 01:15:16.622] load stall: 746.762s, H2D: 87.558s(bw: 5.64 GB/s), D2H: 102.743s(bw: 5.27 GB/s)[0m
+[36m[pool|26-12-19 01:15:16.622] kernel: 34.287s(bw: 14.41 GB/s), unpack 3.001s(bw: 164.57 GB/s), pack 2.915s(bw: 169.45 GB/s), device bw: 12.29 GB/s[0m
+[36m[pool|26-12-19 01:15:16.622] [0mexit keyfunc load[0m
+[36m[pool|26-12-19 01:15:16.628] [0menter keyfunc check[0m
+[0mbasis hash = f25bc36acfb804b0, prefix = ".We4pQdBY_", context [32, 177], gh ~ 15253.9
+[0m[0m#chunks = 446497 (0 inactive), #vecs = 3657702527, 8192.00 vecs / chunk, score_stat ok
+[0m[0m#uid - #vec = 0, #overflow = 0, #uid_notin = 0, #uid_err = 0
+[0m[0m#vec_err:	3657702527(100.00%) is 0, 0(0.00%) is 1, 0(0.00%) is 2, 0(0.00%) > 2
+[0m[0m#norm_err:	3657702527(100.00%) is 0, 0(0.00%) is 1, 0(0.00%) is 2-3, 0(0.00%) is 4-7, 0(0.00%) is 8-15, 0(0.00%) is 16-31, 0(0.00%) is 32-63, 0(0.00%) > 63
+[0m[0m#score_err:	3657702527(100.00%) is 0, 0(0.00%) is 1, 0(0.00%) is 2-3, 0(0.00%) is 4-7, 0(0.00%) is 8-15, 0(0.00%) is 16-31, 0(0.00%) is 32-63, 0(0.00%) > 63
+[0m[0m================= norm stat =================
+radius		1.00		1.02		1.05		1.10		1.11		1.12		1.13		1.14		1.15		1.17		
+#vec	           0	           8	         569	      492588	     1258980	     4104084	    12350662	    33995109	   162369930	   573377663		
+radius		1.19		1.22		1.25		1.30		1.35		1.40		1.50		2.00		3.00		 res
+#vec	  2286414237	   583338697	           0	           0	           0	           0	           0	           0	           0	           0		
+[0m[0m================= score stat =================
+radius		1.00		1.02		1.05		1.10		1.11		1.12		1.13		1.14		1.15		1.17		
+#vec	           0	           8	         569	      492103	     1257845	     4100705	    12312436	    33923703	   162068632	   571627572		
+radius		1.19		1.22		1.25		1.30		1.35		1.40		1.50		2.00		3.00		 res
+#vec	  2284861198	   587057756	           0	           0	           0	           0	           0	           0	           0	           0		
+[0m[36m[pool|26-12-19 01:16:42.024] check: 446497 / 446497 chunks done, elapsed: 85.396s, cpu: 1952.351s(avg: 22.86), 12 thread(s) working, bw: 6.34 GB/s[0m
+[36m[pool|26-12-19 01:16:42.024] load stall: 214.676s, H2D: 102.622s(bw: 4.81 GB/s), D2H: 100.069s(bw: 5.41 GB/s)[0m
+[36m[pool|26-12-19 01:16:42.024] kernel: 34.366s(bw: 14.37 GB/s), unpack 3.129s(bw: 157.84 GB/s), pack 3.119s(bw: 158.37 GB/s), device bw: 12.16 GB/s[0m
+[36m[pool|26-12-19 01:16:42.024] [0mexit keyfunc check[0m
+[rss] epoch_ms=1797643002964 phase=pool_ready csd=145 rss_gib=878.019 hwm_gib=889.963 available_gib=82.571
+[cache] phase=pool_ready csd=145 pool_vectors=3657702527 pool_chunks=446497 pool_resident=446497 swc_chunks=-1 swc_resident=-1 regular_used=446497 regular_peak=446593 regular_capacity=550258 regular_used_gib=550.150 regular_free_gib=127.849 bucket_used=0 bucket_peak=0 bucket_capacity=138489 bucket_used_gib=0.000
+[hbm] phase=pool_ready csd=145 device=0 free_gib=37.324 used_gib=2.196 total_gib=39.520
+[hbm] phase=pool_ready csd=145 device=1 free_gib=37.324 used_gib=2.196 total_gib=39.520
+[sieve-resume] skipping completed CSD 145
+[36m[pool|26-12-19 01:16:42.965] [0menter keyfunc extend_left[0m
+[36m[pool|26-12-19 01:18:49.755] extend_left: 446497 / 446497 chunks done, elapsed: 126.790s, cpu: 2399.103s(avg: 18.92), 12 thread(s) working, bw: 4.30 GB/s[0m
+[36m[pool|26-12-19 01:18:49.755] load stall: 0.039s, H2D: 83.706s(bw: 5.94 GB/s), D2H: 225.863s(bw: 2.41 GB/s)[0m
+[36m[pool|26-12-19 01:18:49.755] kernel: 36.318s(bw: 13.69 GB/s), unpack 2.646s(bw: 187.93 GB/s), pack 2.311s(bw: 215.22 GB/s), device bw: 12.05 GB/s[0m
+[36m[pool|26-12-19 01:18:49.755] [0mexit keyfunc extend_left[0m
+[rss] epoch_ms=1797643129755 phase=resume_extend_done csd=146 rss_gib=879.476 hwm_gib=889.963 available_gib=80.983
+[rss] epoch_ms=1797643129790 phase=sieve_start csd=146 rss_gib=879.337 hwm_gib=889.963 available_gib=81.111
+[cache] phase=sieve_start csd=146 pool_vectors=3657702527 pool_chunks=446497 pool_resident=446497 swc_chunks=-1 swc_resident=-1 regular_used=446497 regular_peak=446593 regular_capacity=550258 regular_used_gib=550.150 regular_free_gib=127.849 bucket_used=0 bucket_peak=0 bucket_capacity=138489 bucket_used_gib=0.000
+[hbm] phase=sieve_start csd=146 device=0 free_gib=37.464 used_gib=2.055 total_gib=39.520
+[hbm] phase=sieve_start csd=146 device=1 free_gib=37.464 used_gib=2.055 total_gib=39.520
+[36m[pool|26-12-19 01:18:49.806] [0menter keyfunc bgj2_Sieve_hd[0m
+[BWC] lazy_sync=1 host_cache_chunks=138425
+[SWC-ARENA] csd=146 pool=515571 solutions=29308 required=545135 capacity=550258
+[rss] epoch_ms=1797643129813 phase=sieve_managers_ready csd=146 rss_gib=879.338 hwm_gib=889.963 available_gib=81.111
+[cache] phase=sieve_managers_ready csd=146 pool_vectors=3657702527 pool_chunks=446497 pool_resident=446497 swc_chunks=0 swc_resident=0 regular_used=446497 regular_peak=446593 regular_capacity=550258 regular_used_gib=550.150 regular_free_gib=127.849 bucket_used=0 bucket_peak=0 bucket_capacity=138489 bucket_used_gib=0.000
+[hbm] phase=sieve_managers_ready csd=146 device=0 free_gib=37.464 used_gib=2.055 total_gib=39.520
+[hbm] phase=sieve_managers_ready csd=146 device=1 free_gib=37.464 used_gib=2.055 total_gib=39.520
+[0m[buc|26-12-19 01:18:49.815] auto_bgj_params_set: #threads 12, alpha0 0.245, batch0 in [64, 2048], #buc <= 135(0.27 TB, 2.04 GB)[0m
+[0m[red|26-12-19 01:18:49.815] auto_bgj_params_set: CSD 146, strategy bgj2, #threads 10, #swc chunks <= 516571(0.68 TB), alpha1 0.290, batch1 4096[0m
+[0m[red|26-12-19 01:18:49.816] red_buffer_holder_t: custom sieve RNG seed 0 enabled for CSD 146[0m
+[0m[red|26-12-19 01:18:49.816] red_buffer_holder_t: shared GPU UID dedup enabled, load limit 60%, per-worker budget 192.00 MiB[0m
+[0m[buc|26-12-19 01:18:49.816] buc_buffer_holder_t: #device 2, CSD16 160, out_max_size 322, gbuc_freq 83[0m
+[0m[red|26-12-19 01:18:49.858] red_buffer_holder_t: #device 2, CSD16 160, ESD8 24, #rout <= 4256256, #fout <= 4256256, sbuc_freq 16, gbuc_freq 128, |bk1| = 68608[0m
+[rss] epoch_ms=1797643133054 phase=bucketer_buffers_ready csd=146 rss_gib=886.304 hwm_gib=889.963 available_gib=73.953
+[cache] phase=bucketer_buffers_ready csd=146 pool_vectors=3657702527 pool_chunks=515571 pool_resident=446497 swc_chunks=0 swc_resident=0 regular_used=446497 regular_peak=446593 regular_capacity=550258 regular_used_gib=550.150 regular_free_gib=127.849 bucket_used=0 bucket_peak=0 bucket_capacity=138489 bucket_used_gib=0.000
+[hbm] phase=bucketer_buffers_ready csd=146 device=0 free_gib=37.279 used_gib=2.241 total_gib=39.520
+[hbm] phase=bucketer_buffers_ready csd=146 device=1 free_gib=37.281 used_gib=2.239 total_gib=39.520
+[0m[buc|26-12-19 01:18:53.056] run: device init done, used gram: 0.16 0.16 , pageable RAM 0.00 GB, pinned RAM 0.07 GB[0m
+[0m[buc|26-12-19 01:18:53.082] run: new batch (64) started, current #buc: 0 / 135, #sol 0[0m
+[rss] epoch_ms=1797643133192 phase=reducer_buffers_ready csd=146 rss_gib=886.317 hwm_gib=889.963 available_gib=73.945
+[cache] phase=reducer_buffers_ready csd=146 pool_vectors=3657702527 pool_chunks=515571 pool_resident=446504 swc_chunks=0 swc_resident=0 regular_used=446504 regular_peak=446593 regular_capacity=550258 regular_used_gib=550.159 regular_free_gib=127.840 bucket_used=257 bucket_peak=257 bucket_capacity=138489 bucket_used_gib=0.297
+[hbm] phase=reducer_buffers_ready csd=146 device=0 free_gib=9.834 used_gib=29.686 total_gib=39.520
+[hbm] phase=reducer_buffers_ready csd=146 device=1 free_gib=9.834 used_gib=29.686 total_gib=39.520
+[0m[red|26-12-19 01:18:53.193] run: device init done, used gram: 29.40 29.40 , pageable RAM 0.00 GB, pinned RAM 7.41 GB[0m
+[0m[buc|26-12-19 01:19:34.107] run: batch done, current #buc: 0 / 135, goal_norm 45562, goal_score 22713(-nan)[0m
+[0m[buc|26-12-19 01:19:34.128] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 01:21:09.677] run: batch done, current #buc: 0 / 135, goal_norm 45688, goal_score 22776(-nan)[0m
+[0m[buc|26-12-19 01:21:09.694] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 01:22:52.049] run: batch done, current #buc: 0 / 135, goal_norm 45809, goal_score 22836(-nan)[0m
+[0m[buc|26-12-19 01:22:52.070] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 01:24:37.786] run: batch done, current #buc: 0 / 135, goal_norm 45951, goal_score 22907(-nan)[0m
+[0m[buc|26-12-19 01:24:37.807] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 01:26:26.403] run: batch done, current #buc: 0 / 135, goal_norm 46121, goal_score 22992(0.8862)[0m
+[0m[buc|26-12-19 01:26:26.424] run: new batch (64) started, current #buc: 54 / 135, #sol 8209691[0m
+[0m[buc|26-12-19 01:28:15.588] run: batch done, current #buc: 0 / 135, goal_norm 46368, goal_score 23115(0.8960)[0m
+[0m[buc|26-12-19 01:28:15.609] run: new batch (64) started, current #buc: 54 / 135, #sol 179829307[0m
+[0m[buc|26-12-19 01:30:04.350] run: batch done, current #buc: 0 / 135, goal_norm 45991, goal_score 22927(0.9200)[0m
+[0m[buc|26-12-19 01:30:04.371] run: new batch (64) started, current #buc: 54 / 135, #sol 112201419[0m
+[0m[buc|26-12-19 01:31:55.036] run: batch done, current #buc: 0 / 135, goal_norm 45883, goal_score 22873(0.9348)[0m
+[0m[buc|26-12-19 01:31:55.058] run: new batch (64) started, current #buc: 54 / 135, #sol 110332706[0m
+[0m[buc|26-12-19 01:33:44.082] run: batch done, current #buc: 0 / 135, goal_norm 45710, goal_score 22787(0.9455)[0m
+[0m[buc|26-12-19 01:33:44.103] run: new batch (64) started, current #buc: 54 / 135, #sol 102963366[0m
+[0m[buc|26-12-19 01:35:33.732] run: batch done, current #buc: 0 / 135, goal_norm 45582, goal_score 22723(0.9541)[0m
+[0m[buc|26-12-19 01:35:33.753] run: new batch (64) started, current #buc: 54 / 135, #sol 92291481[0m
+[0m[buc|26-12-19 01:37:23.902] run: batch done, current #buc: 0 / 135, goal_norm 45482, goal_score 22673(0.9618)[0m
+[0m[buc|26-12-19 01:37:23.922] run: new batch (64) started, current #buc: 54 / 135, #sol 81523574[0m
+[0m[buc|26-12-19 01:39:14.107] run: batch done, current #buc: 0 / 135, goal_norm 45399, goal_score 22632(0.9669)[0m
+[0m[buc|26-12-19 01:39:14.128] run: new batch (64) started, current #buc: 54 / 135, #sol 73409538[0m
+[0m[buc|26-12-19 01:41:03.636] run: batch done, current #buc: 0 / 135, goal_norm 45327, goal_score 22596(0.9698)[0m
+[0m[buc|26-12-19 01:41:03.657] run: new batch (64) started, current #buc: 54 / 135, #sol 64223470[0m
+[36m[pool|26-12-19 01:42:23.949] max|UT| = 2^32.06, #batch 76, (avg: 2.15s, #rm 1829.97, #check 3677.11, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[0m[buc|26-12-19 01:42:52.283] run: batch done, current #buc: 0 / 135, goal_norm 45263, goal_score 22564(0.9699)[0m
+[0m[buc|26-12-19 01:42:52.304] run: new batch (64) started, current #buc: 54 / 135, #sol 60604798[0m
+[0m[buc|26-12-19 01:44:40.202] run: batch done, current #buc: 0 / 135, goal_norm 45203, goal_score 22534(0.9699)[0m
+[0m[buc|26-12-19 01:44:40.223] run: new batch (64) started, current #buc: 54 / 135, #sol 57810727[0m
+[0m[buc|26-12-19 01:46:28.684] run: batch done, current #buc: 0 / 135, goal_norm 45147, goal_score 22506(0.9703)[0m
+[0m[buc|26-12-19 01:46:28.705] run: new batch (64) started, current #buc: 54 / 135, #sol 56275708[0m
+[0m[buc|26-12-19 01:48:15.157] run: batch done, current #buc: 0 / 135, goal_norm 45092, goal_score 22479(0.9706)[0m
+[0m[buc|26-12-19 01:48:15.178] run: new batch (64) started, current #buc: 54 / 135, #sol 47758720[0m
+[36m[buc|26-12-19 01:48:51.708] #bk0 1088(curr: 26), #batch 17(avg: 103.65s), elapsed 1801.892s, cpu: 40678.913s(avg: 22.58), #thread 12 #device 2, bw: 7.74/6.11 GB/s, w 5.57M, i 565.85M, r 1.44G(0.9507)[0m
+[36m[buc|26-12-19 01:48:51.708] ld_stall 37.192s, H2D: 7892.96s(5.92(1.35) GB/s), D2H: 109.66s(0.05(0.82) GB/s), kernel: 5656.52s(0.81(0.26) TFLOPS)[0m
+[36m[buc|26-12-19 01:48:51.708] pwc (f 8.69M(1.000)|I 0.05|O 0.00), bwc (fw 71.20M(0.9841)|fr 1.65M(0.999)|I 1.25|O 0.00), swc(fw 334.94K(0.999)|fr 495.86K(1.000)|I 0.19|O 0.02)[0m
+[36m[red|26-12-19 01:48:51.822] |74.45%|g 22479|r 3.90G(0)|f 2.74G(1.42)|d 751.74M(x 161.30M,e 63)|u 2.08G(1.31)|, elapsed 1802.009s, cpu: 40681.769s(avg: 22.58), #thread 10 #device 2[0m
+[36m[red|26-12-19 01:48:51.822] load stall: 2.073s(1.44/0.24 GB/s), H2D: 2501.83s(1.12(0.81) GB/s), D2H: 210.09s(0.24(2.09) GB/s), upk: 1825.93s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 01:48:51.822] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|1825.93s|0.00|0.00), red (ar 4.24M|mr 8.92M|mf 3.80M|1694.59s|0.00|0.00), fff: 186.52s(bw: 2.17(20.93) M/s)[0m
+[0m[buc|26-12-19 01:50:01.853] run: batch done, current #buc: 0 / 135, goal_norm 45046, goal_score 22456(0.9711)[0m
+[0m[buc|26-12-19 01:50:01.874] run: new batch (64) started, current #buc: 54 / 135, #sol 48616498[0m
+[0m[buc|26-12-19 01:51:47.929] run: batch done, current #buc: 0 / 135, goal_norm 45000, goal_score 22433(0.9709)[0m
+[0m[buc|26-12-19 01:51:47.950] run: new batch (64) started, current #buc: 54 / 135, #sol 43823193[0m
+[0m[buc|26-12-19 01:53:33.600] run: batch done, current #buc: 0 / 135, goal_norm 44962, goal_score 22414(0.9722)[0m
+[0m[buc|26-12-19 01:53:33.620] run: new batch (64) started, current #buc: 54 / 135, #sol 38514216[0m
+[0m[buc|26-12-19 01:55:18.429] run: batch done, current #buc: 0 / 135, goal_norm 44926, goal_score 22396(0.9712)[0m
+[0m[buc|26-12-19 01:55:18.449] run: new batch (64) started, current #buc: 54 / 135, #sol 24727379[0m
+[0m[buc|26-12-19 01:57:03.276] run: batch done, current #buc: 0 / 135, goal_norm 44902, goal_score 22384(0.9712)[0m
+[0m[buc|26-12-19 01:57:03.297] run: new batch (64) started, current #buc: 54 / 135, #sol 47819649[0m
+[0m[buc|26-12-19 01:58:47.940] run: batch done, current #buc: 0 / 135, goal_norm 44860, goal_score 22363(0.9715)[0m
+[0m[buc|26-12-19 01:58:47.961] run: new batch (64) started, current #buc: 54 / 135, #sol 51615407[0m
+[0m[buc|26-12-19 02:00:32.664] run: batch done, current #buc: 0 / 135, goal_norm 44814, goal_score 22340(0.9721)[0m
+[0m[buc|26-12-19 02:00:32.685] run: new batch (64) started, current #buc: 54 / 135, #sol 30324833[0m
+[0m[buc|26-12-19 02:02:16.704] run: batch done, current #buc: 0 / 135, goal_norm 44787, goal_score 22327(0.9719)[0m
+[0m[buc|26-12-19 02:02:16.725] run: new batch (64) started, current #buc: 54 / 135, #sol 26239573[0m
+[0m[buc|26-12-19 02:04:00.009] run: batch done, current #buc: 0 / 135, goal_norm 44763, goal_score 22315(0.9718)[0m
+[0m[buc|26-12-19 02:04:00.029] run: new batch (64) started, current #buc: 54 / 135, #sol 47017079[0m
+[0m[buc|26-12-19 02:05:43.586] run: batch done, current #buc: 0 / 135, goal_norm 44723, goal_score 22295(0.9723)[0m
+[0m[buc|26-12-19 02:05:43.606] run: new batch (64) started, current #buc: 54 / 135, #sol 27633308[0m
+[0m[buc|26-12-19 02:07:26.776] run: batch done, current #buc: 0 / 135, goal_norm 44699, goal_score 22283(0.9720)[0m
+[0m[buc|26-12-19 02:07:26.794] run: new batch (64) started, current #buc: 54 / 135, #sol 24319682[0m
+[0m[buc|26-12-19 02:09:09.970] run: batch done, current #buc: 0 / 135, goal_norm 44677, goal_score 22272(0.9721)[0m
+[0m[buc|26-12-19 02:09:09.991] run: new batch (64) started, current #buc: 54 / 135, #sol 25465882[0m
+[0m[buc|26-12-19 02:10:52.695] run: batch done, current #buc: 0 / 135, goal_norm 44657, goal_score 22262(0.9721)[0m
+[0m[buc|26-12-19 02:10:52.713] run: new batch (64) started, current #buc: 54 / 135, #sol 45846119[0m
+[36m[pool|26-12-19 02:12:25.758] max|UT| = 2^32.06, #batch 129, (avg: 2.25s, #rm 2064.68, #check 3816.20, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[0m[buc|26-12-19 02:12:35.816] run: batch done, current #buc: 0 / 135, goal_norm 44617, goal_score 22242(0.9727)[0m
+[0m[buc|26-12-19 02:12:35.836] run: new batch (64) started, current #buc: 54 / 135, #sol 22144261[0m
+[0m[buc|26-12-19 02:14:18.425] run: batch done, current #buc: 0 / 135, goal_norm 44599, goal_score 22233(0.9727)[0m
+[0m[buc|26-12-19 02:14:18.443] run: new batch (64) started, current #buc: 54 / 135, #sol 21886471[0m
+[0m[buc|26-12-19 02:16:00.356] run: batch done, current #buc: 0 / 135, goal_norm 44581, goal_score 22224(0.9724)[0m
+[0m[buc|26-12-19 02:16:00.377] run: new batch (64) started, current #buc: 54 / 135, #sol 26673051[0m
+[0m[buc|26-12-19 02:17:42.718] run: batch done, current #buc: 0 / 135, goal_norm 44559, goal_score 22213(0.9726)[0m
+[0m[buc|26-12-19 02:17:42.739] run: new batch (64) started, current #buc: 54 / 135, #sol 24177928[0m
+[36m[buc|26-12-19 02:18:53.540] #bk0 2176(curr: 0), #batch 34(avg: 103.81s), elapsed 3603.728s, cpu: 80171.384s(avg: 22.25), #thread 12 #device 2, bw: 7.77/6.92 GB/s, w 16.25M, i 565.85M, r 2.32G(0.9585)[0m
+[36m[buc|26-12-19 02:18:53.540] ld_stall 70.822s, H2D: 16010.17s(5.99(1.35) GB/s), D2H: 200.54s(0.05(0.90) GB/s), kernel: 11180.21s(0.82(0.26) TFLOPS)[0m
+[36m[buc|26-12-19 02:18:53.540] pwc (f 17.56M(1.000)|I 0.03|O 0.00), bwc (fw 143.91M(0.9848)|fr 3.45M(0.999)|I 1.27|O 0.00), swc(fw 533.10K(0.999)|fr 604.77K(1.000)|I 0.14|O 0.01)[0m
+[36m[red|26-12-19 02:18:53.552] |76.35%|g 22213|r 6.22G(0)|f 4.36G(1.43)|d 1.24G(x 207.25M,e 102)|u 2.96G(1.46)|, elapsed 3603.740s, cpu: 80171.618s(avg: 22.25), #thread 10 #device 2[0m
+[36m[red|26-12-19 02:18:53.552] load stall: 3.779s(1.45/0.19 GB/s), H2D: 5015.08s(1.18(0.84) GB/s), D2H: 374.85s(0.19(1.86) GB/s), upk: 3502.13s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 02:18:53.552] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|3502.13s|0.00|0.00), red (ar 3.12M|mr 8.92M|mf 3.80M|3368.46s|0.00|0.00), fff: 350.67s(bw: 1.73(17.73) M/s)[0m
+[0m[buc|26-12-19 02:19:25.064] run: batch done, current #buc: 0 / 135, goal_norm 44539, goal_score 22203(0.9727)[0m
+[0m[buc|26-12-19 02:19:25.080] run: new batch (64) started, current #buc: 54 / 135, #sol 24432421[0m
+[0m[buc|26-12-19 02:21:06.583] run: batch done, current #buc: 0 / 135, goal_norm 44519, goal_score 22193(0.9728)[0m
+[0m[buc|26-12-19 02:21:06.600] run: new batch (64) started, current #buc: 54 / 135, #sol 23709911[0m
+[0m[buc|26-12-19 02:22:48.620] run: batch done, current #buc: 0 / 135, goal_norm 44499, goal_score 22183(0.9728)[0m
+[0m[buc|26-12-19 02:22:48.641] run: new batch (64) started, current #buc: 54 / 135, #sol 39999653[0m
+[0m[buc|26-12-19 02:24:30.320] run: batch done, current #buc: 0 / 135, goal_norm 44469, goal_score 22168(0.9733)[0m
+[0m[buc|26-12-19 02:24:30.341] run: new batch (64) started, current #buc: 54 / 135, #sol 15137377[0m
+[0m[buc|26-12-19 02:26:11.220] run: batch done, current #buc: 0 / 135, goal_norm 44454, goal_score 22161(0.9732)[0m
+[0m[buc|26-12-19 02:26:11.242] run: new batch (64) started, current #buc: 54 / 135, #sol 28860081[0m
+[0m[buc|26-12-19 02:27:52.442] run: batch done, current #buc: 0 / 135, goal_norm 44432, goal_score 22150(0.9730)[0m
+[0m[buc|26-12-19 02:27:52.462] run: new batch (64) started, current #buc: 54 / 135, #sol 19340197[0m
+[0m[buc|26-12-19 02:29:33.577] run: batch done, current #buc: 0 / 135, goal_norm 44416, goal_score 22142(0.9732)[0m
+[0m[buc|26-12-19 02:29:33.596] run: new batch (64) started, current #buc: 54 / 135, #sol 22333807[0m
+[0m[buc|26-12-19 02:31:13.980] run: batch done, current #buc: 0 / 135, goal_norm 44400, goal_score 22134(0.9742)[0m
+[0m[buc|26-12-19 02:31:14.001] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 02:32:54.471] run: batch done, current #buc: 0 / 135, goal_norm 44400, goal_score 22134(0.9728)[0m
+[0m[buc|26-12-19 02:32:54.492] run: new batch (64) started, current #buc: 54 / 135, #sol 32519679[0m
+[0m[buc|26-12-19 02:34:35.300] run: batch done, current #buc: 0 / 135, goal_norm 44376, goal_score 22122(0.9732)[0m
+[0m[buc|26-12-19 02:34:35.321] run: new batch (64) started, current #buc: 54 / 135, #sol 17753634[0m
+[0m[buc|26-12-19 02:36:15.635] run: batch done, current #buc: 0 / 135, goal_norm 44360, goal_score 22114(0.9734)[0m
+[0m[buc|26-12-19 02:36:15.656] run: new batch (64) started, current #buc: 54 / 135, #sol 22585525[0m
+[0m[buc|26-12-19 02:37:56.249] run: batch done, current #buc: 0 / 135, goal_norm 44344, goal_score 22106(0.9735)[0m
+[0m[buc|26-12-19 02:37:56.270] run: new batch (64) started, current #buc: 54 / 135, #sol 19960402[0m
+[0m[buc|26-12-19 02:39:36.574] run: batch done, current #buc: 0 / 135, goal_norm 44328, goal_score 22098(0.9736)[0m
+[0m[buc|26-12-19 02:39:36.593] run: new batch (64) started, current #buc: 54 / 135, #sol 20569296[0m
+[0m[buc|26-12-19 02:41:17.281] run: batch done, current #buc: 0 / 135, goal_norm 44310, goal_score 22089(0.9736)[0m
+[0m[buc|26-12-19 02:41:17.299] run: new batch (64) started, current #buc: 54 / 135, #sol 20356086[0m
+[36m[pool|26-12-19 02:42:27.415] max|UT| = 2^32.06, #batch 167, (avg: 2.28s, #rm 2059.86, #check 3925.77, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[0m[buc|26-12-19 02:42:58.018] run: batch done, current #buc: 0 / 135, goal_norm 44294, goal_score 22081(0.9737)[0m
+[0m[buc|26-12-19 02:42:58.039] run: new batch (64) started, current #buc: 54 / 135, #sol 19457041[0m
+[0m[buc|26-12-19 02:44:38.433] run: batch done, current #buc: 0 / 135, goal_norm 44280, goal_score 22074(0.9736)[0m
+[0m[buc|26-12-19 02:44:38.454] run: new batch (64) started, current #buc: 54 / 135, #sol 22160937[0m
+[0m[buc|26-12-19 02:46:18.929] run: batch done, current #buc: 0 / 135, goal_norm 44262, goal_score 22065(0.9737)[0m
+[0m[buc|26-12-19 02:46:18.949] run: new batch (64) started, current #buc: 54 / 135, #sol 17318462[0m
+[0m[buc|26-12-19 02:47:58.738] run: batch done, current #buc: 0 / 135, goal_norm 44250, goal_score 22059(0.9743)[0m
+[0m[buc|26-12-19 02:47:58.759] run: new batch (64) started, current #buc: 54 / 135, #sol 7525799[0m
+[36m[buc|26-12-19 02:48:55.412] #bk0 3328(curr: 4), #batch 52(avg: 102.80s), elapsed 5405.601s, cpu: 118908.912s(avg: 22.00), #thread 12 #device 2, bw: 7.88/7.28 GB/s, w 24.58M, i 565.85M, r 2.90G(0.9614)[0m
+[36m[buc|26-12-19 02:48:55.412] ld_stall 105.640s, H2D: 24329.93s(6.09(1.35) GB/s), D2H: 284.79s(0.05(0.97) GB/s), kernel: 16580.73s(0.83(0.27) TFLOPS)[0m
+[36m[buc|26-12-19 02:48:55.412] pwc (f 26.80M(1.000)|I 0.02|O 0.00), bwc (fw 219.66M(0.9852)|fr 5.27M(0.999)|I 1.29|O 0.00), swc(fw 687.60K(1.000)|fr 683.27K(1.000)|I 0.11|O 0.01)[0m
+[36m[red|26-12-19 02:48:55.443] |78.40%|g 22059|r 8.00G(0)|f 5.62G(1.42)|d 1.61G(x 232.00M,e 132)|u 3.53G(1.59)|, elapsed 5405.631s, cpu: 118909.680s(avg: 22.00), #thread 10 #device 2[0m
+[36m[red|26-12-19 02:48:55.443] load stall: 5.403s(1.44/0.17 GB/s), H2D: 7493.98s(1.20(0.86) GB/s), D2H: 514.27s(0.17(1.75) GB/s), upk: 5154.45s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 02:48:55.443] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|5154.45s|0.00|0.00), red (ar 2.58M|mr 8.92M|mf 3.80M|4975.99s|0.00|0.00), fff: 470.16s(bw: 1.48(17.02) M/s)[0m
+[0m[buc|26-12-19 02:49:38.071] run: batch done, current #buc: 0 / 135, goal_norm 44244, goal_score 22056(0.9742)[0m
+[0m[buc|26-12-19 02:49:38.092] run: new batch (64) started, current #buc: 54 / 135, #sol 22987768[0m
+[0m[buc|26-12-19 02:51:17.844] run: batch done, current #buc: 0 / 135, goal_norm 44226, goal_score 22047(0.9738)[0m
+[0m[buc|26-12-19 02:51:17.865] run: new batch (64) started, current #buc: 54 / 135, #sol 16640716[0m
+[0m[buc|26-12-19 02:52:58.398] run: batch done, current #buc: 0 / 135, goal_norm 44214, goal_score 22041(0.9739)[0m
+[0m[buc|26-12-19 02:52:58.419] run: new batch (64) started, current #buc: 54 / 135, #sol 20705225[0m
+[0m[buc|26-12-19 02:54:38.137] run: batch done, current #buc: 0 / 135, goal_norm 44198, goal_score 22033(0.9745)[0m
+[0m[buc|26-12-19 02:54:38.158] run: new batch (64) started, current #buc: 54 / 135, #sol 2361781[0m
+[0m[buc|26-12-19 02:56:17.435] run: batch done, current #buc: 0 / 135, goal_norm 44196, goal_score 22032(0.9743)[0m
+[0m[buc|26-12-19 02:56:17.456] run: new batch (64) started, current #buc: 54 / 135, #sol 27721434[0m
+[0m[buc|26-12-19 02:57:56.507] run: batch done, current #buc: 0 / 135, goal_norm 44176, goal_score 22022(0.9740)[0m
+[0m[buc|26-12-19 02:57:56.525] run: new batch (64) started, current #buc: 54 / 135, #sol 16075895[0m
+[0m[buc|26-12-19 02:59:36.119] run: batch done, current #buc: 0 / 135, goal_norm 44164, goal_score 22016(0.9741)[0m
+[0m[buc|26-12-19 02:59:36.140] run: new batch (64) started, current #buc: 54 / 135, #sol 18481080[0m
+[0m[buc|26-12-19 03:01:15.416] run: batch done, current #buc: 0 / 135, goal_norm 44148, goal_score 22008(0.9743)[0m
+[0m[buc|26-12-19 03:01:15.437] run: new batch (64) started, current #buc: 54 / 135, #sol 3079742[0m
+[0m[buc|26-12-19 03:02:54.259] run: batch done, current #buc: 0 / 135, goal_norm 44146, goal_score 22007(0.9743)[0m
+[0m[buc|26-12-19 03:02:54.280] run: new batch (64) started, current #buc: 54 / 135, #sol 23707517[0m
+[0m[buc|26-12-19 03:04:34.478] run: batch done, current #buc: 0 / 135, goal_norm 44127, goal_score 21998(0.9741)[0m
+[0m[buc|26-12-19 03:04:34.495] run: new batch (64) started, current #buc: 54 / 135, #sol 14509324[0m
+[0m[buc|26-12-19 03:06:13.477] run: batch done, current #buc: 0 / 135, goal_norm 44115, goal_score 21992(0.9743)[0m
+[0m[buc|26-12-19 03:06:13.495] run: new batch (64) started, current #buc: 54 / 135, #sol 5895273[0m
+[0m[buc|26-12-19 03:07:52.363] run: batch done, current #buc: 0 / 135, goal_norm 44111, goal_score 21990(0.9742)[0m
+[0m[buc|26-12-19 03:07:52.384] run: new batch (64) started, current #buc: 54 / 135, #sol 22175908[0m
+[0m[buc|26-12-19 03:09:31.619] run: batch done, current #buc: 0 / 135, goal_norm 44095, goal_score 21982(0.9742)[0m
+[0m[buc|26-12-19 03:09:31.639] run: new batch (64) started, current #buc: 54 / 135, #sol 15681400[0m
+[0m[buc|26-12-19 03:11:10.976] run: batch done, current #buc: 0 / 135, goal_norm 44083, goal_score 21976(0.9744)[0m
+[0m[buc|26-12-19 03:11:10.997] run: new batch (64) started, current #buc: 54 / 135, #sol 6670273[0m
+[36m[pool|26-12-19 03:12:29.230] max|UT| = 2^32.06, #batch 198, (avg: 2.29s, #rm 2016.89, #check 4010.04, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[0m[buc|26-12-19 03:12:49.495] run: batch done, current #buc: 0 / 135, goal_norm 44079, goal_score 21974(0.9743)[0m
+[0m[buc|26-12-19 03:12:49.516] run: new batch (64) started, current #buc: 54 / 135, #sol 21808083[0m
+[0m[buc|26-12-19 03:14:28.392] run: batch done, current #buc: 0 / 135, goal_norm 44063, goal_score 21966(0.9747)[0m
+[0m[buc|26-12-19 03:14:28.409] run: new batch (64) started, current #buc: 54 / 135, #sol 696320[0m
+[0m[buc|26-12-19 03:16:07.442] run: batch done, current #buc: 0 / 135, goal_norm 44061, goal_score 21965(0.9749)[0m
+[0m[buc|26-12-19 03:16:07.462] run: new batch (64) started, current #buc: 54 / 135, #sol 23216086[0m
+[0m[buc|26-12-19 03:17:45.930] run: batch done, current #buc: 0 / 135, goal_norm 44045, goal_score 21957(0.9744)[0m
+[0m[buc|26-12-19 03:17:45.950] run: new batch (64) started, current #buc: 54 / 135, #sol 14591971[0m
+[36m[buc|26-12-19 03:18:57.297] #bk0 4480(curr: 0), #batch 70(avg: 101.90s), elapsed 7207.486s, cpu: 157343.786s(avg: 21.83), #thread 12 #device 2, bw: 7.95/7.49 GB/s, w 24.63M, i 565.85M, r 3.33G(0.9630)[0m
+[36m[buc|26-12-19 03:18:57.297] ld_stall 140.763s, H2D: 32639.26s(6.16(1.36) GB/s), D2H: 363.62s(0.05(1.03) GB/s), kernel: 22046.60s(0.84(0.27) TFLOPS)[0m
+[36m[buc|26-12-19 03:18:57.297] pwc (f 36.13M(1.000)|I 0.01|O 0.00), bwc (fw 296.17M(0.9853)|fr 7.10M(0.999)|I 1.30|O 0.00), swc(fw 824.23K(1.000)|fr 736.18K(1.000)|I 0.09|O 0.00)[0m
+[36m[red|26-12-19 03:18:57.503] |80.42%|g 21957|r 9.57G(0)|f 6.73G(1.42)|d 1.94G(x 255.06M,e 160)|u 3.94G(1.70)|, elapsed 7207.690s, cpu: 157346.691s(avg: 21.83), #thread 10 #device 2[0m
+[36m[red|26-12-19 03:18:57.503] load stall: 6.960s(1.44/0.15 GB/s), H2D: 9887.07s(1.21(0.88) GB/s), D2H: 596.03s(0.15(1.81) GB/s), upk: 6873.38s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 03:18:57.503] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|6873.38s|0.00|0.00), red (ar 2.26M|mr 8.92M|mf 3.80M|6565.73s|0.00|0.00), fff: 562.99s(bw: 1.33(17.00) M/s)[0m
+[0m[buc|26-12-19 03:19:24.414] run: batch done, current #buc: 0 / 135, goal_norm 44033, goal_score 21951(0.9747)[0m
+[0m[buc|26-12-19 03:19:24.435] run: new batch (64) started, current #buc: 54 / 135, #sol 4382345[0m
+[0m[buc|26-12-19 03:21:03.016] run: batch done, current #buc: 0 / 135, goal_norm 44029, goal_score 21949(0.9745)[0m
+[0m[buc|26-12-19 03:21:03.038] run: new batch (64) started, current #buc: 54 / 135, #sol 22501320[0m
+[0m[buc|26-12-19 03:22:41.732] run: batch done, current #buc: 0 / 135, goal_norm 44013, goal_score 21941(0.9746)[0m
+[0m[buc|26-12-19 03:22:41.751] run: new batch (64) started, current #buc: 54 / 135, #sol 237568[0m
+[0m[buc|26-12-19 03:24:20.216] run: batch done, current #buc: 0 / 135, goal_norm 44011, goal_score 21940(0.9748)[0m
+[0m[buc|26-12-19 03:24:20.237] run: new batch (64) started, current #buc: 54 / 135, #sol 22028626[0m
+[0m[buc|26-12-19 03:25:59.069] run: batch done, current #buc: 0 / 135, goal_norm 43995, goal_score 21932(0.9745)[0m
+[0m[buc|26-12-19 03:25:59.087] run: new batch (64) started, current #buc: 54 / 135, #sol 12045518[0m
+[0m[buc|26-12-19 03:27:36.750] run: batch done, current #buc: 0 / 135, goal_norm 43987, goal_score 21928(0.9747)[0m
+[0m[buc|26-12-19 03:27:36.770] run: new batch (64) started, current #buc: 54 / 135, #sol 5023896[0m
+[0m[buc|26-12-19 03:29:15.270] run: batch done, current #buc: 0 / 135, goal_norm 43983, goal_score 21926(0.9746)[0m
+[0m[buc|26-12-19 03:29:15.291] run: new batch (64) started, current #buc: 54 / 135, #sol 22235325[0m
+[0m[buc|26-12-19 03:30:53.735] run: batch done, current #buc: 0 / 135, goal_norm 43967, goal_score 21918(0.9748)[0m
+[0m[buc|26-12-19 03:30:53.755] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 03:32:32.016] run: batch done, current #buc: 0 / 135, goal_norm 43967, goal_score 21918(-nan)[0m
+[0m[buc|26-12-19 03:32:32.036] run: new batch (64) started, current #buc: 54 / 135, #sol 24755940[0m
+[0m[buc|26-12-19 03:34:09.861] run: batch done, current #buc: 0 / 135, goal_norm 43951, goal_score 21910(0.9747)[0m
+[0m[buc|26-12-19 03:34:09.881] run: new batch (64) started, current #buc: 54 / 135, #sol 545922[0m
+[0m[buc|26-12-19 03:35:48.052] run: batch done, current #buc: 0 / 135, goal_norm 43949, goal_score 21909(0.9747)[0m
+[0m[buc|26-12-19 03:35:48.073] run: new batch (64) started, current #buc: 54 / 135, #sol 21196491[0m
+[0m[buc|26-12-19 03:37:26.520] run: batch done, current #buc: 0 / 135, goal_norm 43935, goal_score 21902(0.9748)[0m
+[0m[buc|26-12-19 03:37:26.539] run: new batch (64) started, current #buc: 54 / 135, #sol 1119859[0m
+[0m[buc|26-12-19 03:39:05.187] run: batch done, current #buc: 0 / 135, goal_norm 43933, goal_score 21901(0.9747)[0m
+[0m[buc|26-12-19 03:39:05.207] run: new batch (64) started, current #buc: 54 / 135, #sol 21228943[0m
+[0m[buc|26-12-19 03:40:43.640] run: batch done, current #buc: 0 / 135, goal_norm 43919, goal_score 21894(0.9749)[0m
+[0m[buc|26-12-19 03:40:43.660] run: new batch (64) started, current #buc: 54 / 135, #sol 1097728[0m
+[0m[buc|26-12-19 03:42:21.697] run: batch done, current #buc: 0 / 135, goal_norm 43917, goal_score 21893(0.9748)[0m
+[0m[buc|26-12-19 03:42:21.717] run: new batch (64) started, current #buc: 54 / 135, #sol 21081009[0m
+[36m[pool|26-12-19 03:42:31.077] max|UT| = 2^32.06, #batch 226, (avg: 2.28s, #rm 1960.48, #check 4066.28, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[0m[buc|26-12-19 03:43:59.621] run: batch done, current #buc: 0 / 135, goal_norm 43903, goal_score 21886(0.9749)[0m
+[0m[buc|26-12-19 03:43:59.640] run: new batch (64) started, current #buc: 54 / 135, #sol 529248[0m
+[0m[buc|26-12-19 03:45:37.589] run: batch done, current #buc: 0 / 135, goal_norm 43901, goal_score 21885(0.9749)[0m
+[0m[buc|26-12-19 03:45:37.610] run: new batch (64) started, current #buc: 54 / 135, #sol 20356985[0m
+[0m[buc|26-12-19 03:47:15.509] run: batch done, current #buc: 0 / 135, goal_norm 43887, goal_score 21878(0.9750)[0m
+[0m[buc|26-12-19 03:47:15.529] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 03:48:53.152] run: batch done, current #buc: 0 / 135, goal_norm 43887, goal_score 21878(0.9756)[0m
+[0m[buc|26-12-19 03:48:53.173] run: new batch (64) started, current #buc: 54 / 135, #sol 23414356[0m
+[36m[buc|26-12-19 03:48:59.092] #bk0 5696(curr: 52), #batch 89(avg: 101.12s), elapsed 9009.281s, cpu: 195446.609s(avg: 21.69), #thread 12 #device 2, bw: 8.04/7.64 GB/s, w 24.66M, i 565.85M, r 3.68G(0.9641)[0m
+[36m[buc|26-12-19 03:48:59.092] ld_stall 176.496s, H2D: 41105.50s(6.24(1.37) GB/s), D2H: 437.80s(0.05(1.08) GB/s), kernel: 27369.19s(0.85(0.28) TFLOPS)[0m
+[36m[buc|26-12-19 03:48:59.092] pwc (f 45.74M(1.000)|I 0.01|O 0.00), bwc (fw 374.88M(0.9854)|fr 8.94M(0.999)|I 1.31|O 0.00), swc(fw 946.62K(1.000)|fr 800.84K(1.000)|I 0.08|O 0.00)[0m
+[36m[red|26-12-19 03:48:59.353] |82.50%|g 21878|r 10.97G(0)|f 7.73G(1.42)|d 2.23G(x 271.24M,e 184)|u 4.29G(1.80)|, elapsed 9009.540s, cpu: 195452.873s(avg: 21.69), #thread 10 #device 2[0m
+[36m[red|26-12-19 03:48:59.353] load stall: 8.482s(1.44/0.14 GB/s), H2D: 12299.85s(1.22(0.89) GB/s), D2H: 666.58s(0.14(1.86) GB/s), upk: 8480.87s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 03:48:59.353] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|8480.87s|0.00|0.00), red (ar 2.05M|mr 8.92M|mf 3.80M|8108.84s|0.00|0.00), fff: 668.57s(bw: 1.22(16.41) M/s)[0m
+[0m[buc|26-12-19 03:50:31.139] run: batch done, current #buc: 0 / 135, goal_norm 43871, goal_score 21870(0.9750)[0m
+[0m[buc|26-12-19 03:50:31.160] run: new batch (64) started, current #buc: 54 / 135, #sol 1452528[0m
+[0m[buc|26-12-19 03:52:08.648] run: batch done, current #buc: 0 / 135, goal_norm 43869, goal_score 21869(0.9749)[0m
+[0m[buc|26-12-19 03:52:08.669] run: new batch (64) started, current #buc: 54 / 135, #sol 20490921[0m
+[0m[buc|26-12-19 03:53:46.633] run: batch done, current #buc: 0 / 135, goal_norm 43855, goal_score 21862(0.9750)[0m
+[0m[buc|26-12-19 03:53:46.651] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 03:55:24.348] run: batch done, current #buc: 0 / 135, goal_norm 43855, goal_score 21862(-nan)[0m
+[0m[buc|26-12-19 03:55:24.368] run: new batch (64) started, current #buc: 54 / 135, #sol 11489431[0m
+[0m[buc|26-12-19 03:57:02.101] run: batch done, current #buc: 0 / 135, goal_norm 43849, goal_score 21859(0.9749)[0m
+[0m[buc|26-12-19 03:57:02.122] run: new batch (64) started, current #buc: 54 / 135, #sol 16533687[0m
+[0m[buc|26-12-19 03:58:39.942] run: batch done, current #buc: 0 / 135, goal_norm 43837, goal_score 21853(0.9751)[0m
+[0m[buc|26-12-19 03:58:39.962] run: new batch (64) started, current #buc: 54 / 135, #sol 2918831[0m
+[0m[buc|26-12-19 04:00:17.346] run: batch done, current #buc: 0 / 135, goal_norm 43835, goal_score 21852(0.9750)[0m
+[0m[buc|26-12-19 04:00:17.366] run: new batch (64) started, current #buc: 54 / 135, #sol 21312994[0m
+[0m[buc|26-12-19 04:01:55.424] run: batch done, current #buc: 0 / 135, goal_norm 43821, goal_score 21845(0.9752)[0m
+[0m[buc|26-12-19 04:01:55.444] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 04:03:32.768] run: batch done, current #buc: 0 / 135, goal_norm 43821, goal_score 21845(0.9718)[0m
+[0m[buc|26-12-19 04:03:32.789] run: new batch (64) started, current #buc: 54 / 135, #sol 22235795[0m
+[0m[buc|26-12-19 04:05:10.232] run: batch done, current #buc: 0 / 135, goal_norm 43807, goal_score 21838(0.9751)[0m
+[0m[buc|26-12-19 04:05:10.253] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 04:06:47.536] run: batch done, current #buc: 0 / 135, goal_norm 43807, goal_score 21838(-nan)[0m
+[0m[buc|26-12-19 04:06:47.555] run: new batch (64) started, current #buc: 54 / 135, #sol 10890970[0m
+[0m[buc|26-12-19 04:08:24.661] run: batch done, current #buc: 0 / 135, goal_norm 43799, goal_score 21834(0.9750)[0m
+[0m[buc|26-12-19 04:08:24.682] run: new batch (64) started, current #buc: 54 / 135, #sol 14818030[0m
+[0m[buc|26-12-19 04:10:01.831] run: batch done, current #buc: 0 / 135, goal_norm 43790, goal_score 21830(0.9752)[0m
+[0m[buc|26-12-19 04:10:01.852] run: new batch (64) started, current #buc: 54 / 135, #sol 4514734[0m
+[0m[buc|26-12-19 04:11:38.813] run: batch done, current #buc: 0 / 135, goal_norm 43786, goal_score 21828(0.9752)[0m
+[0m[buc|26-12-19 04:11:38.834] run: new batch (64) started, current #buc: 54 / 135, #sol 17662574[0m
+[36m[pool|26-12-19 04:12:32.736] max|UT| = 2^32.06, #batch 253, (avg: 2.28s, #rm 1901.02, #check 4108.72, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[0m[buc|26-12-19 04:13:16.209] run: batch done, current #buc: 0 / 135, goal_norm 43774, goal_score 21822(0.9752)[0m
+[0m[buc|26-12-19 04:13:16.230] run: new batch (64) started, current #buc: 54 / 135, #sol 2971908[0m
+[0m[buc|26-12-19 04:14:53.528] run: batch done, current #buc: 0 / 135, goal_norm 43774, goal_score 21822(0.9754)[0m
+[0m[buc|26-12-19 04:14:53.548] run: new batch (64) started, current #buc: 54 / 135, #sol 9369240[0m
+[0m[buc|26-12-19 04:16:31.339] run: batch done, current #buc: 0 / 135, goal_norm 43766, goal_score 21818(0.9752)[0m
+[0m[buc|26-12-19 04:16:31.360] run: new batch (64) started, current #buc: 54 / 135, #sol 13728153[0m
+[0m[buc|26-12-19 04:18:08.978] run: batch done, current #buc: 0 / 135, goal_norm 43756, goal_score 21813(0.9753)[0m
+[0m[buc|26-12-19 04:18:08.999] run: new batch (64) started, current #buc: 54 / 135, #sol 3014989[0m
+[36m[red|26-12-19 04:19:00.695] |84.61%|g 21813|r 12.31G(0)|f 8.69G(1.42)|d 2.51G(x 289.65M,e 208)|u 4.58G(1.89)|, elapsed 10810.882s, cpu: 233752.503s(avg: 21.62), #thread 10 #device 2[0m
+[36m[red|26-12-19 04:19:00.695] load stall: 10.033s(1.44/0.13 GB/s), H2D: 14793.96s(1.23(0.90) GB/s), D2H: 776.49s(0.13(1.79) GB/s), upk: 10136.64s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 04:19:00.695] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|10136.64s|0.00|0.00), red (ar 1.88M|mr 8.92M|mf 3.80M|9681.56s|0.00|0.00), fff: 765.91s(bw: 1.14(16.08) M/s)[0m
+[36m[buc|26-12-19 04:19:00.848] #bk0 6848(curr: 5), #batch 107(avg: 100.52s), elapsed 10811.037s, cpu: 233756.204s(avg: 21.62), #thread 12 #device 2, bw: 8.07/7.69 GB/s, w 24.66M, i 565.85M, r 3.97G(0.9649)[0m
+[36m[buc|26-12-19 04:19:00.848] ld_stall 211.114s, H2D: 49545.39s(6.27(1.37) GB/s), D2H: 509.13s(0.05(1.12) GB/s), kernel: 32683.61s(0.86(0.28) TFLOPS)[0m
+[36m[buc|26-12-19 04:19:00.848] pwc (f 55.14M(1.000)|I 0.01|O 0.00), bwc (fw 451.90M(0.9855)|fr 10.81M(0.999)|I 1.32|O 0.00), swc(fw 1.06M(1.000)|fr 872.44K(1.000)|I 0.07|O 0.00)[0m
+[0m[buc|26-12-19 04:19:45.955] run: batch done, current #buc: 0 / 135, goal_norm 43754, goal_score 21812(0.9753)[0m
+[0m[buc|26-12-19 04:19:45.975] run: new batch (64) started, current #buc: 54 / 135, #sol 15670918[0m
+[0m[buc|26-12-19 04:21:22.835] run: batch done, current #buc: 0 / 135, goal_norm 43742, goal_score 21806(0.9754)[0m
+[0m[buc|26-12-19 04:21:22.856] run: new batch (64) started, current #buc: 54 / 135, #sol 344064[0m
+[0m[buc|26-12-19 04:23:00.368] run: batch done, current #buc: 0 / 135, goal_norm 43740, goal_score 21805(0.9754)[0m
+[0m[buc|26-12-19 04:23:00.388] run: new batch (64) started, current #buc: 54 / 135, #sol 7409588[0m
+[0m[buc|26-12-19 04:24:37.554] run: batch done, current #buc: 0 / 135, goal_norm 43736, goal_score 21803(0.9752)[0m
+[0m[buc|26-12-19 04:24:37.574] run: new batch (64) started, current #buc: 54 / 135, #sol 14527793[0m
+[0m[buc|26-12-19 04:26:14.698] run: batch done, current #buc: 0 / 135, goal_norm 43726, goal_score 21798(0.9753)[0m
+[0m[buc|26-12-19 04:26:14.719] run: new batch (64) started, current #buc: 54 / 135, #sol 3189067[0m
+[0m[buc|26-12-19 04:27:52.028] run: batch done, current #buc: 0 / 135, goal_norm 43722, goal_score 21796(0.9754)[0m
+[0m[buc|26-12-19 04:27:52.049] run: new batch (64) started, current #buc: 54 / 135, #sol 4785516[0m
+[0m[buc|26-12-19 04:29:28.779] run: batch done, current #buc: 0 / 135, goal_norm 43718, goal_score 21794(0.9753)[0m
+[0m[buc|26-12-19 04:29:28.800] run: new batch (64) started, current #buc: 54 / 135, #sol 16771378[0m
+[0m[buc|26-12-19 04:31:06.287] run: batch done, current #buc: 0 / 135, goal_norm 43708, goal_score 21789(0.9754)[0m
+[0m[buc|26-12-19 04:31:06.308] run: new batch (64) started, current #buc: 54 / 135, #sol 875600[0m
+[0m[buc|26-12-19 04:32:43.032] run: batch done, current #buc: 0 / 135, goal_norm 43706, goal_score 21788(0.9755)[0m
+[0m[buc|26-12-19 04:32:43.052] run: new batch (64) started, current #buc: 54 / 135, #sol 7048681[0m
+[0m[buc|26-12-19 04:34:19.982] run: batch done, current #buc: 0 / 135, goal_norm 43700, goal_score 21785(0.9753)[0m
+[0m[buc|26-12-19 04:34:20.003] run: new batch (64) started, current #buc: 54 / 135, #sol 14003063[0m
+[0m[buc|26-12-19 04:35:57.188] run: batch done, current #buc: 0 / 135, goal_norm 43692, goal_score 21781(0.9755)[0m
+[0m[buc|26-12-19 04:35:57.208] run: new batch (64) started, current #buc: 54 / 135, #sol 2152388[0m
+[0m[buc|26-12-19 04:37:33.713] run: batch done, current #buc: 0 / 135, goal_norm 43690, goal_score 21780(0.9755)[0m
+[0m[buc|26-12-19 04:37:33.734] run: new batch (64) started, current #buc: 54 / 135, #sol 7861547[0m
+[0m[buc|26-12-19 04:39:10.967] run: batch done, current #buc: 0 / 135, goal_norm 43684, goal_score 21777(0.9754)[0m
+[0m[buc|26-12-19 04:39:10.987] run: new batch (64) started, current #buc: 54 / 135, #sol 14720726[0m
+[0m[buc|26-12-19 04:40:48.182] run: batch done, current #buc: 0 / 135, goal_norm 43676, goal_score 21773(0.9755)[0m
+[0m[buc|26-12-19 04:40:48.203] run: new batch (64) started, current #buc: 54 / 135, #sol 2596968[0m
+[0m[buc|26-12-19 04:42:25.368] run: batch done, current #buc: 0 / 135, goal_norm 43674, goal_score 21772(0.9755)[0m
+[0m[buc|26-12-19 04:42:25.390] run: new batch (64) started, current #buc: 54 / 135, #sol 8120037[0m
+[36m[pool|26-12-19 04:42:34.443] max|UT| = 2^32.06, #batch 277, (avg: 2.27s, #rm 1849.50, #check 4139.51, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[0m[buc|26-12-19 04:44:02.523] run: batch done, current #buc: 0 / 135, goal_norm 43668, goal_score 21769(0.9754)[0m
+[0m[buc|26-12-19 04:44:02.545] run: new batch (64) started, current #buc: 54 / 135, #sol 14653153[0m
+[0m[buc|26-12-19 04:45:39.187] run: batch done, current #buc: 0 / 135, goal_norm 43660, goal_score 21765(0.9756)[0m
+[0m[buc|26-12-19 04:45:39.205] run: new batch (64) started, current #buc: 54 / 135, #sol 2280534[0m
+[0m[buc|26-12-19 04:47:15.854] run: batch done, current #buc: 0 / 135, goal_norm 43658, goal_score 21764(0.9756)[0m
+[0m[buc|26-12-19 04:47:15.875] run: new batch (64) started, current #buc: 54 / 135, #sol 7570030[0m
+[0m[buc|26-12-19 04:48:52.651] run: batch done, current #buc: 0 / 135, goal_norm 43652, goal_score 21761(0.9755)[0m
+[0m[buc|26-12-19 04:48:52.671] run: new batch (64) started, current #buc: 54 / 135, #sol 13869042[0m
+[36m[red|26-12-19 04:49:02.090] |86.69%|g 21761|r 13.56G(0)|f 9.59G(1.41)|d 2.77G(x 304.60M,e 230)|u 4.83G(1.98)|, elapsed 12612.278s, cpu: 271645.504s(avg: 21.54), #thread 10 #device 2[0m
+[36m[red|26-12-19 04:49:02.090] load stall: 11.552s(1.44/0.12 GB/s), H2D: 17248.38s(1.23(0.90) GB/s), D2H: 878.69s(0.12(1.75) GB/s), upk: 11683.30s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 04:49:02.090] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|11683.30s|0.00|0.00), red (ar 1.76M|mr 8.92M|mf 3.80M|11213.92s|0.00|0.00), fff: 854.59s(bw: 1.07(15.86) M/s)[0m
+[36m[buc|26-12-19 04:49:02.845] #bk0 8064(curr: 49), #batch 126(avg: 100.00s), elapsed 12613.034s, cpu: 271663.603s(avg: 21.54), #thread 12 #device 2, bw: 8.12/7.79 GB/s, w 24.66M, i 565.85M, r 4.23G(0.9655)[0m
+[36m[buc|26-12-19 04:49:02.845] ld_stall 246.926s, H2D: 58116.43s(6.31(1.37) GB/s), D2H: 579.16s(0.05(1.16) GB/s), kernel: 37876.73s(0.86(0.29) TFLOPS)[0m
+[36m[buc|26-12-19 04:49:02.845] pwc (f 64.81M(1.000)|I 0.01|O 0.00), bwc (fw 531.19M(0.9856)|fr 12.66M(0.999)|I 1.32|O 0.00), swc(fw 1.17M(1.000)|fr 914.87K(1.000)|I 0.06|O 0.00)[0m
+[0m[buc|26-12-19 04:50:29.772] run: batch done, current #buc: 0 / 135, goal_norm 43642, goal_score 21756(0.9756)[0m
+[0m[buc|26-12-19 04:50:29.792] run: new batch (64) started, current #buc: 54 / 135, #sol 1193740[0m
+[0m[buc|26-12-19 04:52:06.158] run: batch done, current #buc: 0 / 135, goal_norm 43642, goal_score 21756(0.9758)[0m
+[0m[buc|26-12-19 04:52:06.176] run: new batch (64) started, current #buc: 54 / 135, #sol 6534284[0m
+[0m[buc|26-12-19 04:53:42.939] run: batch done, current #buc: 0 / 135, goal_norm 43636, goal_score 21753(0.9755)[0m
+[0m[buc|26-12-19 04:53:42.960] run: new batch (64) started, current #buc: 54 / 135, #sol 2612248[0m
+[0m[buc|26-12-19 04:55:19.607] run: batch done, current #buc: 0 / 135, goal_norm 43634, goal_score 21752(0.9755)[0m
+[0m[buc|26-12-19 04:55:19.627] run: new batch (64) started, current #buc: 54 / 135, #sol 17435923[0m
+[0m[buc|26-12-19 04:56:56.761] run: batch done, current #buc: 0 / 135, goal_norm 43622, goal_score 21746(0.9757)[0m
+[0m[buc|26-12-19 04:56:56.780] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 04:58:33.508] run: batch done, current #buc: 0 / 135, goal_norm 43622, goal_score 21746(0.9755)[0m
+[0m[buc|26-12-19 04:58:33.525] run: new batch (64) started, current #buc: 54 / 135, #sol 9503006[0m
+[0m[buc|26-12-19 05:00:10.143] run: batch done, current #buc: 0 / 135, goal_norm 43618, goal_score 21744(0.9755)[0m
+[0m[buc|26-12-19 05:00:10.163] run: new batch (64) started, current #buc: 54 / 135, #sol 14955722[0m
+[0m[buc|26-12-19 05:01:46.932] run: batch done, current #buc: 0 / 135, goal_norm 43608, goal_score 21739(0.9757)[0m
+[0m[buc|26-12-19 05:01:46.953] run: new batch (64) started, current #buc: 54 / 135, #sol 1751755[0m
+[0m[buc|26-12-19 05:03:23.404] run: batch done, current #buc: 0 / 135, goal_norm 43606, goal_score 21738(0.9757)[0m
+[0m[buc|26-12-19 05:03:23.425] run: new batch (64) started, current #buc: 54 / 135, #sol 6665401[0m
+[0m[buc|26-12-19 05:05:00.707] run: batch done, current #buc: 0 / 135, goal_norm 43602, goal_score 21736(0.9756)[0m
+[0m[buc|26-12-19 05:05:00.726] run: new batch (64) started, current #buc: 54 / 135, #sol 2415071[0m
+[0m[buc|26-12-19 05:06:36.842] run: batch done, current #buc: 0 / 135, goal_norm 43600, goal_score 21735(0.9756)[0m
+[0m[buc|26-12-19 05:06:36.863] run: new batch (64) started, current #buc: 54 / 135, #sol 16631148[0m
+[0m[buc|26-12-19 05:08:13.677] run: batch done, current #buc: 0 / 135, goal_norm 43588, goal_score 21729(0.9758)[0m
+[0m[buc|26-12-19 05:08:13.695] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 05:09:51.085] run: batch done, current #buc: 0 / 135, goal_norm 43588, goal_score 21729(-nan)[0m
+[0m[buc|26-12-19 05:09:51.106] run: new batch (64) started, current #buc: 54 / 135, #sol 9283630[0m
+[0m[buc|26-12-19 05:11:27.299] run: batch done, current #buc: 0 / 135, goal_norm 43582, goal_score 21726(0.9756)[0m
+[0m[buc|26-12-19 05:11:27.320] run: new batch (64) started, current #buc: 54 / 135, #sol 3431023[0m
+[36m[pool|26-12-19 05:12:36.609] max|UT| = 2^32.06, #batch 302, (avg: 2.25s, #rm 1790.89, #check 4166.37, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[0m[buc|26-12-19 05:13:04.233] run: batch done, current #buc: 0 / 135, goal_norm 43580, goal_score 21725(0.9757)[0m
+[0m[buc|26-12-19 05:13:04.253] run: new batch (64) started, current #buc: 54 / 135, #sol 12732407[0m
+[0m[buc|26-12-19 05:14:40.973] run: batch done, current #buc: 0 / 135, goal_norm 43572, goal_score 21721(0.9758)[0m
+[0m[buc|26-12-19 05:14:40.994] run: new batch (64) started, current #buc: 54 / 135, #sol 3463791[0m
+[0m[buc|26-12-19 05:16:17.673] run: batch done, current #buc: 0 / 135, goal_norm 43568, goal_score 21719(0.9758)[0m
+[0m[buc|26-12-19 05:16:17.693] run: new batch (64) started, current #buc: 54 / 135, #sol 3390747[0m
+[0m[buc|26-12-19 05:17:54.551] run: batch done, current #buc: 0 / 135, goal_norm 43564, goal_score 21717(0.9757)[0m
+[0m[buc|26-12-19 05:17:54.572] run: new batch (64) started, current #buc: 54 / 135, #sol 3362513[0m
+[36m[red|26-12-19 05:19:04.083] |88.69%|g 21717|r 14.77G(0)|f 10.46G(1.41)|d 3.02G(x 315.99M,e 250)|u 5.06G(2.07)|, elapsed 14414.270s, cpu: 309768.297s(avg: 21.49), #thread 10 #device 2[0m
+[36m[red|26-12-19 05:19:04.083] load stall: 13.101s(1.44/0.12 GB/s), H2D: 19733.57s(1.24(0.91) GB/s), D2H: 973.86s(0.12(1.72) GB/s), upk: 13326.66s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 05:19:04.083] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|13326.66s|0.00|0.00), red (ar 1.66M|mr 8.92M|mf 3.80M|12776.41s|0.00|0.00), fff: 930.08s(bw: 1.03(15.89) M/s)[0m
+[36m[buc|26-12-19 05:19:05.025] #bk0 9216(curr: 0), #batch 144(avg: 99.59s), elapsed 14415.214s, cpu: 309781.580s(avg: 21.49), #thread 12 #device 2, bw: 8.13/7.82 GB/s, w 24.66M, i 565.85M, r 4.45G(0.9660)[0m
+[36m[buc|26-12-19 05:19:05.026] ld_stall 281.938s, H2D: 66645.64s(6.33(1.37) GB/s), D2H: 650.22s(0.05(1.18) GB/s), kernel: 43180.15s(0.86(0.29) TFLOPS)[0m
+[36m[buc|26-12-19 05:19:05.026] pwc (f 74.30M(1.000)|I 0.01|O 0.00), bwc (fw 608.89M(0.9856)|fr 14.55M(0.999)|I 1.33|O 0.00), swc(fw 1.28M(1.000)|fr 973.21K(1.000)|I 0.06|O 0.00)[0m
+[0m[buc|26-12-19 05:19:30.987] run: batch done, current #buc: 0 / 135, goal_norm 43562, goal_score 21716(0.9757)[0m
+[0m[buc|26-12-19 05:19:31.006] run: new batch (64) started, current #buc: 54 / 135, #sol 12447151[0m
+[0m[buc|26-12-19 05:21:07.795] run: batch done, current #buc: 0 / 135, goal_norm 43554, goal_score 21712(0.9758)[0m
+[0m[buc|26-12-19 05:21:07.815] run: new batch (64) started, current #buc: 54 / 135, #sol 2879185[0m
+[0m[buc|26-12-19 05:22:44.575] run: batch done, current #buc: 0 / 135, goal_norm 43552, goal_score 21711(0.9759)[0m
+[0m[buc|26-12-19 05:22:44.596] run: new batch (64) started, current #buc: 54 / 135, #sol 7351156[0m
+[0m[buc|26-12-19 05:24:21.036] run: batch done, current #buc: 0 / 135, goal_norm 43546, goal_score 21708(0.9758)[0m
+[0m[buc|26-12-19 05:24:21.057] run: new batch (64) started, current #buc: 54 / 135, #sol 2398709[0m
+[0m[buc|26-12-19 05:25:57.957] run: batch done, current #buc: 0 / 135, goal_norm 43544, goal_score 21707(0.9758)[0m
+[0m[buc|26-12-19 05:25:57.975] run: new batch (64) started, current #buc: 54 / 135, #sol 15717248[0m
+[0m[buc|26-12-19 05:27:34.375] run: batch done, current #buc: 0 / 135, goal_norm 43536, goal_score 21703(0.9759)[0m
+[0m[buc|26-12-19 05:27:34.395] run: new batch (64) started, current #buc: 54 / 135, #sol 1275681[0m
+[0m[buc|26-12-19 05:29:10.546] run: batch done, current #buc: 0 / 135, goal_norm 43534, goal_score 21702(0.9761)[0m
+[0m[buc|26-12-19 05:29:10.561] run: new batch (64) started, current #buc: 54 / 135, #sol 5562332[0m
+[0m[buc|26-12-19 05:30:46.799] run: batch done, current #buc: 0 / 135, goal_norm 43530, goal_score 21700(0.9758)[0m
+[0m[buc|26-12-19 05:30:46.816] run: new batch (64) started, current #buc: 54 / 135, #sol 5017331[0m
+[0m[buc|26-12-19 05:32:23.037] run: batch done, current #buc: 0 / 135, goal_norm 43526, goal_score 21698(0.9758)[0m
+[0m[buc|26-12-19 05:32:23.056] run: new batch (64) started, current #buc: 54 / 135, #sol 13261561[0m
+[0m[buc|26-12-19 05:33:59.506] run: batch done, current #buc: 0 / 135, goal_norm 43518, goal_score 21694(0.9759)[0m
+[0m[buc|26-12-19 05:33:59.526] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 05:35:35.793] run: batch done, current #buc: 0 / 135, goal_norm 43518, goal_score 21694(-nan)[0m
+[0m[buc|26-12-19 05:35:35.814] run: new batch (64) started, current #buc: 54 / 135, #sol 8683134[0m
+[0m[buc|26-12-19 05:37:12.369] run: batch done, current #buc: 0 / 135, goal_norm 43512, goal_score 21691(0.9758)[0m
+[0m[buc|26-12-19 05:37:12.390] run: new batch (64) started, current #buc: 54 / 135, #sol 1893370[0m
+[0m[buc|26-12-19 05:38:48.741] run: batch done, current #buc: 0 / 135, goal_norm 43510, goal_score 21690(0.9758)[0m
+[0m[buc|26-12-19 05:38:48.762] run: new batch (64) started, current #buc: 54 / 135, #sol 14583257[0m
+[0m[buc|26-12-19 05:40:25.010] run: batch done, current #buc: 0 / 135, goal_norm 43502, goal_score 21686(0.9759)[0m
+[0m[buc|26-12-19 05:40:25.029] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 05:42:01.811] run: batch done, current #buc: 0 / 135, goal_norm 43502, goal_score 21686(0.9760)[0m
+[0m[buc|26-12-19 05:42:01.830] run: new batch (64) started, current #buc: 54 / 135, #sol 8617717[0m
+[36m[pool|26-12-19 05:42:38.422] max|UT| = 2^32.06, #batch 325, (avg: 2.24s, #rm 1742.79, #check 4187.43, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[0m[buc|26-12-19 05:43:38.169] run: batch done, current #buc: 0 / 135, goal_norm 43496, goal_score 21683(0.9759)[0m
+[0m[buc|26-12-19 05:43:38.190] run: new batch (64) started, current #buc: 54 / 135, #sol 2724346[0m
+[0m[buc|26-12-19 05:45:14.385] run: batch done, current #buc: 0 / 135, goal_norm 43494, goal_score 21682(0.9759)[0m
+[0m[buc|26-12-19 05:45:14.404] run: new batch (64) started, current #buc: 54 / 135, #sol 6547466[0m
+[0m[buc|26-12-19 05:46:50.695] run: batch done, current #buc: 0 / 135, goal_norm 43490, goal_score 21680(0.9759)[0m
+[0m[buc|26-12-19 05:46:50.716] run: new batch (64) started, current #buc: 54 / 135, #sol 14309109[0m
+[0m[buc|26-12-19 05:48:27.055] run: batch done, current #buc: 0 / 135, goal_norm 43482, goal_score 21676(0.9760)[0m
+[0m[buc|26-12-19 05:48:27.076] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[36m[red|26-12-19 05:49:05.716] |90.87%|g 21676|r 15.92G(0)|f 11.29G(1.41)|d 3.25G(x 331.93M,e 271)|u 5.25G(2.14)|, elapsed 16215.903s, cpu: 347605.127s(avg: 21.44), #thread 10 #device 2[0m
+[36m[red|26-12-19 05:49:05.716] load stall: 14.623s(1.44/0.11 GB/s), H2D: 22179.67s(1.24(0.91) GB/s), D2H: 1057.02s(0.11(1.71) GB/s), upk: 14932.60s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 05:49:05.716] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|14932.60s|0.00|0.00), red (ar 1.58M|mr 8.92M|mf 3.80M|14303.08s|0.00|0.00), fff: 998.38s(bw: 0.98(15.95) M/s)[0m
+[36m[buc|26-12-19 05:49:06.740] #bk0 10432(curr: 19), #batch 163(avg: 99.23s), elapsed 16216.929s, cpu: 347629.707s(avg: 21.44), #thread 12 #device 2, bw: 8.17/7.85 GB/s, w 24.66M, i 565.85M, r 4.66G(0.9664)[0m
+[36m[buc|26-12-19 05:49:06.740] ld_stall 317.985s, H2D: 75222.62s(6.36(1.37) GB/s), D2H: 719.41s(0.05(1.21) GB/s), kernel: 48434.29s(0.87(0.29) TFLOPS)[0m
+[36m[buc|26-12-19 05:49:06.740] pwc (f 83.98M(1.000)|I 0.01|O 0.00), bwc (fw 688.19M(0.9857)|fr 16.42M(0.999)|I 1.33|O 0.00), swc(fw 1.38M(1.000)|fr 1.05M(1.000)|I 0.05|O 0.00)[0m
+[0m[buc|26-12-19 05:50:03.090] run: batch done, current #buc: 0 / 135, goal_norm 43482, goal_score 21676(0.9758)[0m
+[0m[buc|26-12-19 05:50:03.108] run: new batch (64) started, current #buc: 54 / 135, #sol 8546126[0m
+[0m[buc|26-12-19 05:51:39.352] run: batch done, current #buc: 0 / 135, goal_norm 43476, goal_score 21673(0.9759)[0m
+[0m[buc|26-12-19 05:51:39.372] run: new batch (64) started, current #buc: 54 / 135, #sol 1637310[0m
+[0m[buc|26-12-19 05:53:15.662] run: batch done, current #buc: 0 / 135, goal_norm 43474, goal_score 21672(0.9760)[0m
+[0m[buc|26-12-19 05:53:15.681] run: new batch (64) started, current #buc: 54 / 135, #sol 5422285[0m
+[0m[buc|26-12-19 05:54:51.638] run: batch done, current #buc: 0 / 135, goal_norm 43470, goal_score 21670(0.9759)[0m
+[0m[buc|26-12-19 05:54:51.659] run: new batch (64) started, current #buc: 54 / 135, #sol 12710348[0m
+[0m[buc|26-12-19 05:56:27.622] run: batch done, current #buc: 0 / 135, goal_norm 43464, goal_score 21667(0.9760)[0m
+[0m[buc|26-12-19 05:56:27.642] run: new batch (64) started, current #buc: 54 / 135, #sol 1826021[0m
+[0m[buc|26-12-19 05:58:03.560] run: batch done, current #buc: 0 / 135, goal_norm 43461, goal_score 21666(0.9761)[0m
+[0m[buc|26-12-19 05:58:03.581] run: new batch (64) started, current #buc: 54 / 135, #sol 5456133[0m
+[0m[buc|26-12-19 05:59:39.924] run: batch done, current #buc: 0 / 135, goal_norm 43457, goal_score 21664(0.9760)[0m
+[0m[buc|26-12-19 05:59:39.945] run: new batch (64) started, current #buc: 54 / 135, #sol 4214523[0m
+[0m[buc|26-12-19 06:01:16.095] run: batch done, current #buc: 0 / 135, goal_norm 43453, goal_score 21662(0.9760)[0m
+[0m[buc|26-12-19 06:01:16.115] run: new batch (64) started, current #buc: 54 / 135, #sol 2920265[0m
+[0m[buc|26-12-19 06:02:52.481] run: batch done, current #buc: 0 / 135, goal_norm 43451, goal_score 21661(0.9760)[0m
+[0m[buc|26-12-19 06:02:52.501] run: new batch (64) started, current #buc: 54 / 135, #sol 6446965[0m
+[0m[buc|26-12-19 06:04:28.415] run: batch done, current #buc: 0 / 135, goal_norm 43447, goal_score 21659(0.9760)[0m
+[0m[buc|26-12-19 06:04:28.435] run: new batch (64) started, current #buc: 54 / 135, #sol 13410118[0m
+[0m[buc|26-12-19 06:06:04.586] run: batch done, current #buc: 0 / 135, goal_norm 43441, goal_score 21656(0.9761)[0m
+[0m[buc|26-12-19 06:06:04.607] run: new batch (64) started, current #buc: 54 / 135, #sol 2107515[0m
+[0m[buc|26-12-19 06:07:40.272] run: batch done, current #buc: 0 / 135, goal_norm 43439, goal_score 21655(0.9761)[0m
+[0m[buc|26-12-19 06:07:40.293] run: new batch (64) started, current #buc: 54 / 135, #sol 5498299[0m
+[0m[buc|26-12-19 06:09:16.065] run: batch done, current #buc: 0 / 135, goal_norm 43435, goal_score 21653(0.9761)[0m
+[0m[buc|26-12-19 06:09:16.082] run: new batch (64) started, current #buc: 54 / 135, #sol 3956608[0m
+[0m[buc|26-12-19 06:10:52.332] run: batch done, current #buc: 0 / 135, goal_norm 43431, goal_score 21651(0.9761)[0m
+[0m[buc|26-12-19 06:10:52.353] run: new batch (64) started, current #buc: 54 / 135, #sol 2438958[0m
+[0m[buc|26-12-19 06:12:28.907] run: batch done, current #buc: 0 / 135, goal_norm 43429, goal_score 21650(0.9761)[0m
+[0m[buc|26-12-19 06:12:28.928] run: new batch (64) started, current #buc: 54 / 135, #sol 14007744[0m
+[36m[pool|26-12-19 06:12:40.400] max|UT| = 2^32.06, #batch 347, (avg: 2.23s, #rm 1696.78, #check 4204.97, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[0m[buc|26-12-19 06:14:04.609] run: batch done, current #buc: 0 / 135, goal_norm 43421, goal_score 21646(0.9762)[0m
+[0m[buc|26-12-19 06:14:04.627] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 06:15:41.653] run: batch done, current #buc: 0 / 135, goal_norm 43421, goal_score 21646(0.9762)[0m
+[0m[buc|26-12-19 06:15:41.668] run: new batch (64) started, current #buc: 54 / 135, #sol 8126710[0m
+[0m[buc|26-12-19 06:17:17.707] run: batch done, current #buc: 0 / 135, goal_norm 43417, goal_score 21644(0.9761)[0m
+[0m[buc|26-12-19 06:17:17.728] run: new batch (64) started, current #buc: 54 / 135, #sol 4053164[0m
+[0m[buc|26-12-19 06:18:54.029] run: batch done, current #buc: 0 / 135, goal_norm 43413, goal_score 21642(0.9761)[0m
+[0m[buc|26-12-19 06:18:54.050] run: new batch (64) started, current #buc: 54 / 135, #sol 2302729[0m
+[36m[red|26-12-19 06:19:07.567] |92.85%|g 21642|r 17.03G(0)|f 12.09G(1.41)|d 3.48G(x 341.46M,e 290)|u 5.44G(2.22)|, elapsed 18017.754s, cpu: 385370.802s(avg: 21.39), #thread 10 #device 2[0m
+[36m[red|26-12-19 06:19:07.567] load stall: 16.121s(1.44/0.11 GB/s), H2D: 24639.59s(1.25(0.91) GB/s), D2H: 1144.13s(0.11(1.69) GB/s), upk: 16507.65s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 06:19:07.567] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|16507.65s|0.00|0.00), red (ar 1.52M|mr 8.92M|mf 3.80M|15816.87s|0.00|0.00), fff: 1064.77s(bw: 0.95(16.00) M/s)[0m
+[36m[buc|26-12-19 06:19:08.849] #bk0 11648(curr: 44), #batch 182(avg: 98.91s), elapsed 18019.037s, cpu: 385401.597s(avg: 21.39), #thread 12 #device 2, bw: 8.20/7.90 GB/s, w 24.66M, i 565.85M, r 4.84G(0.9668)[0m
+[36m[buc|26-12-19 06:19:08.849] ld_stall 353.490s, H2D: 83908.70s(6.39(1.37) GB/s), D2H: 788.40s(0.05(1.23) GB/s), kernel: 53567.63s(0.87(0.29) TFLOPS)[0m
+[36m[buc|26-12-19 06:19:08.849] pwc (f 93.71M(1.000)|I 0.01|O 0.00), bwc (fw 767.96M(0.9857)|fr 18.29M(0.999)|I 1.34|O 0.00), swc(fw 1.48M(1.000)|fr 1.10M(1.000)|I 0.05|O 0.00)[0m
+[0m[buc|26-12-19 06:20:29.665] run: batch done, current #buc: 0 / 135, goal_norm 43411, goal_score 21641(0.9761)[0m
+[0m[buc|26-12-19 06:20:29.685] run: new batch (64) started, current #buc: 54 / 135, #sol 5489034[0m
+[0m[buc|26-12-19 06:22:05.628] run: batch done, current #buc: 0 / 135, goal_norm 43407, goal_score 21639(0.9761)[0m
+[0m[buc|26-12-19 06:22:05.648] run: new batch (64) started, current #buc: 54 / 135, #sol 11675504[0m
+[0m[buc|26-12-19 06:23:41.675] run: batch done, current #buc: 0 / 135, goal_norm 43401, goal_score 21636(0.9762)[0m
+[0m[buc|26-12-19 06:23:41.696] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 06:25:17.379] run: batch done, current #buc: 0 / 135, goal_norm 43401, goal_score 21636(0.9756)[0m
+[0m[buc|26-12-19 06:25:17.398] run: new batch (64) started, current #buc: 54 / 135, #sol 8030567[0m
+[0m[buc|26-12-19 06:26:53.385] run: batch done, current #buc: 0 / 135, goal_norm 43395, goal_score 21633(0.9761)[0m
+[0m[buc|26-12-19 06:26:53.405] run: new batch (64) started, current #buc: 54 / 135, #sol 1020784[0m
+[0m[buc|26-12-19 06:28:29.667] run: batch done, current #buc: 0 / 135, goal_norm 43393, goal_score 21632(0.9762)[0m
+[0m[buc|26-12-19 06:28:29.688] run: new batch (64) started, current #buc: 54 / 135, #sol 4031947[0m
+[0m[buc|26-12-19 06:30:05.268] run: batch done, current #buc: 0 / 135, goal_norm 43389, goal_score 21630(0.9762)[0m
+[0m[buc|26-12-19 06:30:05.288] run: new batch (64) started, current #buc: 54 / 135, #sol 2030464[0m
+[0m[buc|26-12-19 06:31:41.169] run: batch done, current #buc: 0 / 135, goal_norm 43387, goal_score 21629(0.9762)[0m
+[0m[buc|26-12-19 06:31:41.190] run: new batch (64) started, current #buc: 54 / 135, #sol 4921743[0m
+[0m[buc|26-12-19 06:33:17.162] run: batch done, current #buc: 0 / 135, goal_norm 43383, goal_score 21627(0.9762)[0m
+[0m[buc|26-12-19 06:33:17.183] run: new batch (64) started, current #buc: 54 / 135, #sol 10730082[0m
+[0m[buc|26-12-19 06:34:53.808] run: batch done, current #buc: 0 / 135, goal_norm 43377, goal_score 21624(0.9763)[0m
+[0m[buc|26-12-19 06:34:53.828] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 06:36:30.093] run: batch done, current #buc: 0 / 135, goal_norm 43377, goal_score 21624(0.9750)[0m
+[0m[buc|26-12-19 06:36:30.113] run: new batch (64) started, current #buc: 54 / 135, #sol 7817479[0m
+[0m[buc|26-12-19 06:38:06.609] run: batch done, current #buc: 0 / 135, goal_norm 43373, goal_score 21622(0.9762)[0m
+[0m[buc|26-12-19 06:38:06.627] run: new batch (64) started, current #buc: 54 / 135, #sol 4320794[0m
+[0m[buc|26-12-19 06:39:42.205] run: batch done, current #buc: 0 / 135, goal_norm 43369, goal_score 21620(0.9763)[0m
+[0m[buc|26-12-19 06:39:42.224] run: new batch (64) started, current #buc: 54 / 135, #sol 2123409[0m
+[0m[buc|26-12-19 06:41:18.429] run: batch done, current #buc: 0 / 135, goal_norm 43367, goal_score 21619(0.9763)[0m
+[0m[buc|26-12-19 06:41:18.448] run: new batch (64) started, current #buc: 54 / 135, #sol 4897304[0m
+[36m[pool|26-12-19 06:42:42.302] max|UT| = 2^32.06, #batch 368, (avg: 2.23s, #rm 1656.99, #check 4219.75, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[0m[buc|26-12-19 06:42:54.218] run: batch done, current #buc: 0 / 135, goal_norm 43363, goal_score 21617(0.9762)[0m
+[0m[buc|26-12-19 06:42:54.239] run: new batch (64) started, current #buc: 54 / 135, #sol 2631856[0m
+[0m[buc|26-12-19 06:44:30.096] run: batch done, current #buc: 0 / 135, goal_norm 43361, goal_score 21616(0.9762)[0m
+[0m[buc|26-12-19 06:44:30.117] run: new batch (64) started, current #buc: 54 / 135, #sol 13095132[0m
+[0m[buc|26-12-19 06:46:06.365] run: batch done, current #buc: 0 / 135, goal_norm 43355, goal_score 21613(0.9763)[0m
+[0m[buc|26-12-19 06:46:06.383] run: new batch (64) started, current #buc: 54 / 135, #sol 565977[0m
+[0m[buc|26-12-19 06:47:42.235] run: batch done, current #buc: 0 / 135, goal_norm 43353, goal_score 21612(0.9763)[0m
+[0m[buc|26-12-19 06:47:42.255] run: new batch (64) started, current #buc: 54 / 135, #sol 3978258[0m
+[36m[red|26-12-19 06:49:09.573] |94.79%|g 21612|r 18.12G(0)|f 12.87G(1.41)|d 3.70G(x 350.95M,e 310)|u 5.61G(2.29)|, elapsed 19819.760s, cpu: 423235.572s(avg: 21.35), #thread 10 #device 2[0m
+[36m[red|26-12-19 06:49:09.573] load stall: 17.641s(1.44/0.10 GB/s), H2D: 27123.49s(1.25(0.91) GB/s), D2H: 1232.84s(0.10(1.67) GB/s), upk: 18081.08s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 06:49:09.573] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|18081.08s|0.00|0.00), red (ar 1.46M|mr 8.92M|mf 3.80M|17346.06s|0.00|0.00), fff: 1139.45s(bw: 0.91(15.91) M/s)[0m
+[36m[buc|26-12-19 06:49:10.762] #bk0 12800(curr: 0), #batch 200(avg: 98.65s), elapsed 19820.951s, cpu: 423252.340s(avg: 21.35), #thread 12 #device 2, bw: 8.21/7.91 GB/s, w 24.66M, i 565.85M, r 5.01G(0.9671)[0m
+[36m[buc|26-12-19 06:49:10.763] ld_stall 389.058s, H2D: 92506.17s(6.41(1.37) GB/s), D2H: 858.20s(0.05(1.24) GB/s), kernel: 58837.05s(0.87(0.29) TFLOPS)[0m
+[36m[buc|26-12-19 06:49:10.763] pwc (f 103.37M(1.000)|I 0.00|O 0.00), bwc (fw 847.09M(0.9858)|fr 20.16M(0.999)|I 1.34|O 0.00), swc(fw 1.58M(1.000)|fr 1.18M(1.000)|I 0.05|O 0.00)[0m
+[0m[buc|26-12-19 06:49:18.345] run: batch done, current #buc: 0 / 135, goal_norm 43351, goal_score 21611(0.9763)[0m
+[0m[buc|26-12-19 06:49:18.365] run: new batch (64) started, current #buc: 54 / 135, #sol 5845166[0m
+[0m[buc|26-12-19 06:50:54.324] run: batch done, current #buc: 0 / 135, goal_norm 43347, goal_score 21609(0.9763)[0m
+[0m[buc|26-12-19 06:50:54.341] run: new batch (64) started, current #buc: 54 / 135, #sol 3417043[0m
+[0m[buc|26-12-19 06:52:30.428] run: batch done, current #buc: 0 / 135, goal_norm 43345, goal_score 21608(0.9763)[0m
+[0m[buc|26-12-19 06:52:30.449] run: new batch (64) started, current #buc: 54 / 135, #sol 6013110[0m
+[0m[buc|26-12-19 06:54:06.034] run: batch done, current #buc: 0 / 135, goal_norm 43341, goal_score 21606(0.9763)[0m
+[0m[buc|26-12-19 06:54:06.054] run: new batch (64) started, current #buc: 54 / 135, #sol 3502223[0m
+[0m[buc|26-12-19 06:55:42.446] run: batch done, current #buc: 0 / 135, goal_norm 43339, goal_score 21605(0.9763)[0m
+[0m[buc|26-12-19 06:55:42.467] run: new batch (64) started, current #buc: 54 / 135, #sol 13556605[0m
+[0m[buc|26-12-19 06:57:18.218] run: batch done, current #buc: 0 / 135, goal_norm 43333, goal_score 21602(0.9764)[0m
+[0m[buc|26-12-19 06:57:18.238] run: new batch (64) started, current #buc: 54 / 135, #sol 794624[0m
+[0m[buc|26-12-19 06:58:53.761] run: batch done, current #buc: 0 / 135, goal_norm 43331, goal_score 21601(0.9764)[0m
+[0m[buc|26-12-19 06:58:53.776] run: new batch (64) started, current #buc: 54 / 135, #sol 3853959[0m
+[0m[buc|26-12-19 07:00:29.116] run: batch done, current #buc: 0 / 135, goal_norm 43329, goal_score 21600(0.9763)[0m
+[0m[buc|26-12-19 07:00:29.134] run: new batch (64) started, current #buc: 54 / 135, #sol 5663429[0m
+[0m[buc|26-12-19 07:02:04.745] run: batch done, current #buc: 0 / 135, goal_norm 43325, goal_score 21598(0.9763)[0m
+[0m[buc|26-12-19 07:02:04.767] run: new batch (64) started, current #buc: 54 / 135, #sol 2932966[0m
+[0m[buc|26-12-19 07:03:40.456] run: batch done, current #buc: 0 / 135, goal_norm 43323, goal_score 21597(0.9763)[0m
+[0m[buc|26-12-19 07:03:40.476] run: new batch (64) started, current #buc: 54 / 135, #sol 5350261[0m
+[0m[buc|26-12-19 07:05:16.199] run: batch done, current #buc: 0 / 135, goal_norm 43319, goal_score 21595(0.9764)[0m
+[0m[buc|26-12-19 07:05:16.220] run: new batch (64) started, current #buc: 54 / 135, #sol 2599467[0m
+[0m[buc|26-12-19 07:06:52.262] run: batch done, current #buc: 0 / 135, goal_norm 43317, goal_score 21594(0.9764)[0m
+[0m[buc|26-12-19 07:06:52.281] run: new batch (64) started, current #buc: 54 / 135, #sol 4955061[0m
+[0m[buc|26-12-19 07:08:28.274] run: batch done, current #buc: 0 / 135, goal_norm 43315, goal_score 21593(0.9764)[0m
+[0m[buc|26-12-19 07:08:28.295] run: new batch (64) started, current #buc: 54 / 135, #sol 2142284[0m
+[0m[buc|26-12-19 07:10:03.910] run: batch done, current #buc: 0 / 135, goal_norm 43313, goal_score 21592(0.9764)[0m
+[0m[buc|26-12-19 07:10:03.930] run: new batch (64) started, current #buc: 54 / 135, #sol 11838671[0m
+[0m[buc|26-12-19 07:11:39.540] run: batch done, current #buc: 0 / 135, goal_norm 43305, goal_score 21588(0.9765)[0m
+[0m[buc|26-12-19 07:11:39.554] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[36m[pool|26-12-19 07:12:44.008] max|UT| = 2^32.06, #batch 390, (avg: 2.21s, #rm 1617.31, #check 4233.53, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[0m[buc|26-12-19 07:13:15.821] run: batch done, current #buc: 0 / 135, goal_norm 43305, goal_score 21588(-nan)[0m
+[0m[buc|26-12-19 07:13:15.840] run: new batch (64) started, current #buc: 54 / 135, #sol 7388720[0m
+[0m[buc|26-12-19 07:14:51.202] run: batch done, current #buc: 0 / 135, goal_norm 43301, goal_score 21586(0.9764)[0m
+[0m[buc|26-12-19 07:14:51.223] run: new batch (64) started, current #buc: 54 / 135, #sol 3090562[0m
+[0m[buc|26-12-19 07:16:26.750] run: batch done, current #buc: 0 / 135, goal_norm 43299, goal_score 21585(0.9764)[0m
+[0m[buc|26-12-19 07:16:26.770] run: new batch (64) started, current #buc: 54 / 135, #sol 5289171[0m
+[0m[buc|26-12-19 07:18:02.887] run: batch done, current #buc: 0 / 135, goal_norm 43297, goal_score 21584(0.9764)[0m
+[0m[buc|26-12-19 07:18:02.907] run: new batch (64) started, current #buc: 54 / 135, #sol 2239513[0m
+[36m[red|26-12-19 07:19:11.517] |96.80%|g 21584|r 19.19G(0)|f 13.64G(1.41)|d 3.92G(x 358.53M,e 328)|u 5.77G(2.36)|, elapsed 21621.704s, cpu: 461152.686s(avg: 21.33), #thread 10 #device 2[0m
+[36m[red|26-12-19 07:19:11.517] load stall: 19.182s(1.44/0.10 GB/s), H2D: 29620.37s(1.25(0.91) GB/s), D2H: 1333.10s(0.10(1.64) GB/s), upk: 19626.10s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 07:19:11.517] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|19626.10s|0.00|0.00), red (ar 1.41M|mr 8.92M|mf 3.80M|18879.18s|0.00|0.00), fff: 1223.17s(bw: 0.89(15.69) M/s)[0m
+[36m[buc|26-12-19 07:19:12.413] #bk0 14016(curr: 0), #batch 219(avg: 98.40s), elapsed 21622.602s, cpu: 461165.325s(avg: 21.33), #thread 12 #device 2, bw: 8.23/7.93 GB/s, w 24.66M, i 565.85M, r 5.17G(0.9674)[0m
+[36m[buc|26-12-19 07:19:12.413] ld_stall 424.689s, H2D: 101067.65s(6.42(1.37) GB/s), D2H: 926.06s(0.05(1.26) GB/s), kernel: 64070.23s(0.88(0.30) TFLOPS)[0m
+[36m[buc|26-12-19 07:19:12.413] pwc (f 112.97M(1.000)|I 0.00|O 0.00), bwc (fw 925.72M(0.9858)|fr 22.06M(0.999)|I 1.34|O 0.00), swc(fw 1.67M(1.000)|fr 1.23M(1.000)|I 0.04|O 0.00)[0m
+[0m[buc|26-12-19 07:19:38.095] run: batch done, current #buc: 0 / 135, goal_norm 43295, goal_score 21583(0.9765)[0m
+[0m[buc|26-12-19 07:19:38.114] run: new batch (64) started, current #buc: 54 / 135, #sol 4383216[0m
+[0m[buc|26-12-19 07:21:13.820] run: batch done, current #buc: 0 / 135, goal_norm 43291, goal_score 21581(0.9765)[0m
+[0m[buc|26-12-19 07:21:13.841] run: new batch (64) started, current #buc: 54 / 135, #sol 1282744[0m
+[0m[buc|26-12-19 07:22:49.295] run: batch done, current #buc: 0 / 135, goal_norm 43289, goal_score 21580(0.9765)[0m
+[0m[buc|26-12-19 07:22:49.310] run: new batch (64) started, current #buc: 54 / 135, #sol 3329240[0m
+[0m[buc|26-12-19 07:24:24.829] run: batch done, current #buc: 0 / 135, goal_norm 43287, goal_score 21579(0.9764)[0m
+[0m[buc|26-12-19 07:24:24.848] run: new batch (64) started, current #buc: 54 / 135, #sol 12691397[0m
+[0m[buc|26-12-19 07:26:00.844] run: batch done, current #buc: 0 / 135, goal_norm 43279, goal_score 21575(0.9765)[0m
+[0m[buc|26-12-19 07:26:00.863] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 07:27:36.385] run: batch done, current #buc: 0 / 135, goal_norm 43279, goal_score 21575(-nan)[0m
+[0m[buc|26-12-19 07:27:36.406] run: new batch (64) started, current #buc: 54 / 135, #sol 7182856[0m
+[0m[buc|26-12-19 07:29:11.790] run: batch done, current #buc: 0 / 135, goal_norm 43275, goal_score 21573(0.9764)[0m
+[0m[buc|26-12-19 07:29:11.811] run: new batch (64) started, current #buc: 54 / 135, #sol 3151505[0m
+[0m[buc|26-12-19 07:30:47.126] run: batch done, current #buc: 0 / 135, goal_norm 43275, goal_score 21573(0.9764)[0m
+[0m[buc|26-12-19 07:30:47.146] run: new batch (64) started, current #buc: 54 / 135, #sol 5043167[0m
+[0m[buc|26-12-19 07:32:22.663] run: batch done, current #buc: 0 / 135, goal_norm 43271, goal_score 21571(0.9765)[0m
+[0m[buc|26-12-19 07:32:22.683] run: new batch (64) started, current #buc: 54 / 135, #sol 1803218[0m
+[0m[buc|26-12-19 07:33:58.164] run: batch done, current #buc: 0 / 135, goal_norm 43269, goal_score 21570(0.9765)[0m
+[0m[buc|26-12-19 07:33:58.185] run: new batch (64) started, current #buc: 54 / 135, #sol 3677288[0m
+[0m[buc|26-12-19 07:35:33.735] run: batch done, current #buc: 0 / 135, goal_norm 43265, goal_score 21568(0.9765)[0m
+[0m[buc|26-12-19 07:35:33.755] run: new batch (64) started, current #buc: 54 / 135, #sol 352256[0m
+[0m[buc|26-12-19 07:37:09.783] run: batch done, current #buc: 0 / 135, goal_norm 43263, goal_score 21567(0.9765)[0m
+[0m[buc|26-12-19 07:37:09.802] run: new batch (64) started, current #buc: 54 / 135, #sol 2700586[0m
+[0m[buc|26-12-19 07:38:45.349] run: batch done, current #buc: 0 / 135, goal_norm 43261, goal_score 21566(0.9765)[0m
+[0m[buc|26-12-19 07:38:45.369] run: new batch (64) started, current #buc: 54 / 135, #sol 4065096[0m
+[0m[buc|26-12-19 07:40:20.972] run: batch done, current #buc: 0 / 135, goal_norm 43257, goal_score 21564(0.9765)[0m
+[0m[buc|26-12-19 07:40:20.993] run: new batch (64) started, current #buc: 54 / 135, #sol 651888[0m
+[0m[buc|26-12-19 07:41:56.934] run: batch done, current #buc: 0 / 135, goal_norm 43255, goal_score 21563(0.9766)[0m
+[0m[buc|26-12-19 07:41:56.953] run: new batch (64) started, current #buc: 54 / 135, #sol 2381707[0m
+[36m[pool|26-12-19 07:42:45.820] max|UT| = 2^32.06, #batch 410, (avg: 2.20s, #rm 1580.76, #check 4244.77, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[0m[buc|26-12-19 07:43:32.459] run: batch done, current #buc: 0 / 135, goal_norm 43253, goal_score 21562(0.9765)[0m
+[0m[buc|26-12-19 07:43:32.480] run: new batch (64) started, current #buc: 54 / 135, #sol 11273727[0m
+[0m[buc|26-12-19 07:45:08.060] run: batch done, current #buc: 0 / 135, goal_norm 43247, goal_score 21559(0.9766)[0m
+[0m[buc|26-12-19 07:45:08.079] run: new batch (64) started, current #buc: 54 / 135, #sol 0[0m
+[0m[buc|26-12-19 07:46:43.815] run: batch done, current #buc: 0 / 135, goal_norm 43247, goal_score 21559(0.9763)[0m
+[0m[buc|26-12-19 07:46:43.832] run: new batch (64) started, current #buc: 54 / 135, #sol 7018135[0m
+[0m[buc|26-12-19 07:48:19.019] run: batch done, current #buc: 0 / 135, goal_norm 43243, goal_score 21557(0.9765)[0m
+[0m[buc|26-12-19 07:48:19.040] run: new batch (64) started, current #buc: 54 / 135, #sol 655360[0m
+[36m[red|26-12-19 07:49:13.502] |98.83%|g 21557|r 20.22G(0)|f 14.38G(1.41)|d 4.12G(x 366.88M,e 347)|u 5.92G(2.43)|, elapsed 23423.689s, cpu: 498925.455s(avg: 21.30), #thread 10 #device 2[0m
+[36m[red|26-12-19 07:49:13.502] load stall: 20.712s(1.44/0.10 GB/s), H2D: 32108.70s(1.26(0.92) GB/s), D2H: 1421.34s(0.10(1.62) GB/s), upk: 21231.11s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 07:49:13.502] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|21231.11s|0.00|0.00), red (ar 1.37M|mr 8.92M|mf 3.80M|20390.62s|0.00|0.00), fff: 1290.84s(bw: 0.86(15.67) M/s)[0m
+[36m[buc|26-12-19 07:49:14.359] #bk0 15232(curr: 4), #batch 238(avg: 98.18s), elapsed 23424.548s, cpu: 498946.057s(avg: 21.30), #thread 12 #device 2, bw: 8.25/7.94 GB/s, w 24.66M, i 565.85M, r 5.32G(0.9676)[0m
+[36m[buc|26-12-19 07:49:14.359] ld_stall 460.846s, H2D: 109722.26s(6.44(1.37) GB/s), D2H: 996.06s(0.05(1.27) GB/s), kernel: 69226.52s(0.88(0.30) TFLOPS)[0m
+[36m[buc|26-12-19 07:49:14.359] pwc (f 122.70M(1.000)|I 0.00|O 0.00), bwc (fw 1.01G(0.9858)|fr 23.95M(0.999)|I 1.34|O 0.00), swc(fw 1.76M(1.000)|fr 1.32M(1.000)|I 0.04|O 0.00)[0m
+[0m[buc|26-12-19 07:49:54.474] run: batch done, current #buc: 0 / 135, goal_norm 43241, goal_score 21556(0.9766)[0m
+[0m[buc|26-12-19 07:49:54.495] run: new batch (64) started, current #buc: 54 / 135, #sol 3035777[0m
+[0m[buc|26-12-19 07:51:30.248] run: batch done, current #buc: 0 / 135, goal_norm 43239, goal_score 21555(0.9766)[0m
+[0m[buc|26-12-19 07:51:30.269] run: new batch (64) started, current #buc: 54 / 135, #sol 3956524[0m
+[0m[buc|26-12-19 07:53:05.729] run: batch done, current #buc: 0 / 135, goal_norm 43235, goal_score 21553(0.9766)[0m
+[0m[buc|26-12-19 07:53:05.750] run: new batch (64) started, current #buc: 54 / 135, #sol 344064[0m
+[0m[buc|26-12-19 07:54:41.173] run: batch done, current #buc: 0 / 135, goal_norm 43233, goal_score 21552(0.9766)[0m
+[0m[buc|26-12-19 07:54:41.194] run: new batch (64) started, current #buc: 54 / 135, #sol 2534862[0m
+[0m[buc|26-12-19 07:56:16.308] run: batch done, current #buc: 0 / 135, goal_norm 43231, goal_score 21551(0.9766)[0m
+[0m[buc|26-12-19 07:56:16.328] run: new batch (64) started, current #buc: 54 / 135, #sol 3534342[0m
+[0m[buc|26-12-19 07:57:51.925] run: batch done, current #buc: 0 / 135, goal_norm 43231, goal_score 21551(0.9766)[0m
+[0m[buc|26-12-19 07:57:51.946] run: new batch (64) started, current #buc: 54 / 135, #sol 5095052[0m
+[0m[buc|26-12-19 07:59:27.262] run: batch done, current #buc: 0 / 135, goal_norm 43227, goal_score 21549(0.9766)[0m
+[0m[buc|26-12-19 07:59:27.283] run: new batch (64) started, current #buc: 54 / 135, #sol 1327575[0m
+[0m[buc|26-12-19 08:01:02.265] run: batch done, current #buc: 0 / 135, goal_norm 43225, goal_score 21548(0.9767)[0m
+[0m[buc|26-12-19 08:01:02.286] run: new batch (64) started, current #buc: 54 / 135, #sol 2885228[0m
+[0m[buc|26-12-19 08:02:38.116] run: batch done, current #buc: 0 / 135, goal_norm 43223, goal_score 21547(0.9766)[0m
+[0m[buc|26-12-19 08:02:38.137] run: new batch (64) started, current #buc: 54 / 135, #sol 4379366[0m
+[0m[buc|26-12-19 08:04:13.136] run: batch done, current #buc: 0 / 135, goal_norm 43219, goal_score 21545(0.9767)[0m
+[0m[buc|26-12-19 08:04:13.157] run: new batch (64) started, current #buc: 54 / 135, #sol 548864[0m
+[0m[buc|26-12-19 08:05:48.664] run: batch done, current #buc: 0 / 135, goal_norm 43217, goal_score 21544(0.9767)[0m
+[0m[buc|26-12-19 08:05:48.685] run: new batch (64) started, current #buc: 54 / 135, #sol 8865712[0m
+[0m[buc|26-12-19 08:07:24.057] run: batch done, current #buc: 0 / 135, goal_norm 43211, goal_score 21541(0.9767)[0m
+[0m[buc|26-12-19 08:07:24.057] run: no more bucket, waiting for reducer done[0m
+[0m[red|26-12-19 08:08:13.491] run: reduce done, waiting for ut checker[0m
+[0m[red|26-12-19 08:08:13.724] run: ut checker done[0m
+[0m[buc|26-12-19 08:08:13.725] run: reducer done, inserting remaining solutions[0m
+[36m[red|26-12-19 08:08:13.843] |100.09%|g 21541|r 20.88G(0)|f 14.86G(1.41)|d 4.26G(x 371.53M,e 358)|u 6.01G(2.47)|, elapsed 24564.030s, cpu: 522134.012s(avg: 21.26), #thread 10 #device 2[0m
+[36m[red|26-12-19 08:08:13.843] load stall: 21.664s(1.44/0.10 GB/s), H2D: 33612.07s(1.26(0.92) GB/s), D2H: 1495.01s(0.10(1.59) GB/s), upk: 22384.48s(0.00(0.00) GB/s)[0m
+[36m[red|26-12-19 08:08:13.843] bk0 (n 0|v 18446.74P|m 0), bk1 (n 0|v 18446.74P|m 0|22384.48s|0.00|0.00), red (ar 1.34M|mr 8.92M|mf 3.80M|21371.58s|0.00|0.00), fff: 1387.92s(bw: 0.85(15.05) M/s)[0m
+[36m[buc|26-12-19 08:08:14.418] #bk0 16000(curr: 0), #batch 250(avg: 98.04s), elapsed 24564.607s, cpu: 522142.640s(avg: 21.26), #thread 12 #device 2, bw: 8.26/7.97 GB/s, w 24.66M, i 565.85M, r 5.42G(0.9678)[0m
+[36m[buc|26-12-19 08:08:14.418] ld_stall 483.055s, H2D: 115076.71s(6.44(1.37) GB/s), D2H: 1036.81s(0.05(1.28) GB/s), kernel: 72245.30s(0.88(0.30) TFLOPS)[0m
+[36m[buc|26-12-19 08:08:14.418] pwc (f 128.98M(1.000)|I 0.00|O 0.00), bwc (fw 1.05G(0.9858)|fr 25.16M(0.999)|I 1.34|O 0.00), swc(fw 1.82M(1.000)|fr 1.34M(1.000)|I 0.04|O 0.00)[0m
+[rss] epoch_ms=1797667694419 phase=sieve_workers_done csd=146 rss_gib=919.978 hwm_gib=927.190 available_gib=40.872
+[cache] phase=sieve_workers_done csd=146 pool_vectors=4223551077 pool_chunks=515571 pool_resident=515571 swc_chunks=32845 swc_resident=3652 regular_used=544879 regular_peak=544879 regular_capacity=550258 regular_used_gib=671.371 regular_free_gib=6.628 bucket_used=138425 bucket_peak=138425 bucket_capacity=138489 bucket_used_gib=159.999
+[hbm] phase=sieve_workers_done csd=146 device=0 free_gib=37.461 used_gib=2.059 total_gib=39.520
+[hbm] phase=sieve_workers_done csd=146 device=1 free_gib=37.459 used_gib=2.061 total_gib=39.520
+[rss] epoch_ms=1797667694844 phase=sieve_cleanup_done csd=146 rss_gib=919.962 hwm_gib=927.190 available_gib=40.867
+[cache] phase=sieve_cleanup_done csd=146 pool_vectors=4223551077 pool_chunks=515571 pool_resident=515571 swc_chunks=-1 swc_resident=-1 regular_used=515571 regular_peak=544879 regular_capacity=550258 regular_used_gib=635.259 regular_free_gib=42.739 bucket_used=0 bucket_peak=138425 bucket_capacity=138489 bucket_used_gib=0.000
+[hbm] phase=sieve_cleanup_done csd=146 device=0 free_gib=37.461 used_gib=2.059 total_gib=39.520
+[hbm] phase=sieve_cleanup_done csd=146 device=1 free_gib=37.459 used_gib=2.061 total_gib=39.520
+[36m[pool|26-12-19 08:08:14.845] max|UT| = 2^32.06, #batch 430, (avg: 2.19s, #rm 1545.61, #check 4235.96, E 4464/26377), ld 0.000K(0.000 frag/s), st 0.000K(0.000 frag/s)[0m
+[36m[pool|26-12-19 08:08:14.845] [0mexit keyfunc bgj2_Sieve_hd[0m
+[rss] epoch_ms=1797667694845 phase=sieve_end csd=146 rss_gib=919.962 hwm_gib=927.190 available_gib=40.867
+[cache] phase=sieve_end csd=146 pool_vectors=4223551077 pool_chunks=515571 pool_resident=515571 swc_chunks=-1 swc_resident=-1 regular_used=515571 regular_peak=544879 regular_capacity=550258 regular_used_gib=635.259 regular_free_gib=42.739 bucket_used=0 bucket_peak=138425 bucket_capacity=138489 bucket_used_gib=0.000
+[hbm] phase=sieve_end csd=146 device=0 free_gib=37.461 used_gib=2.059 total_gib=39.520
+[hbm] phase=sieve_end csd=146 device=1 free_gib=37.459 used_gib=2.061 total_gib=39.520
+[36m[pool|26-12-19 08:12:03.112] [0menter keyfunc show_min_lift[0m
+[36m[pool|26-12-19 08:12:47.896] show_min_lift: 498336 / 515571 chunks done, elapsed: 44.783s, cpu: 529.397s(avg: 11.82), 12 thread(s) working, bw: 13.58 GB/s[0m
+[36m[pool|26-12-19 08:12:47.896] load stall: 0.046s, H2D: 303.425s(bw: 1.83 GB/s), D2H: 0.000s(bw: -nan GB/s)[0m
+[36m[pool|26-12-19 08:12:47.896] kernel: 43.532s(bw: 12.75 GB/s), unpack 4.126s(bw: 134.55 GB/s), pack 0.000s(bw: inf GB/s), device bw: 11.65 GB/s[0m
+[pos 0] length = 3603.20(1.075 gh, 0.908 old)[0m, vec = [-259 -404 -275 -494 -509 -96 -173 -290 -372 518 -254 -1 46 293 -89 167 -295 10 238 -393 118 -185 -251 164 7 -68 -142 -162 288 -113 -271 -263 -226 15 226 -31 357 158 207 22 -303 -73 605 152 -60 -574 79 12 563 -267 -298 -238 738 212 135 81 92 -233 -336 -218 -137 118 249 62 294 45 12 278 -371 385 -60 -559 -12 -230 27 124 -326 299 142 246 -280 -219 180 -275 54 -183 54 -19 -177 -110 -11 -450 -366 265 -10 309 278 -254 -241 -87 64 -282 188 108 -21 -114 204 29 296 142 83 -806 -183 -33 222 -120 -569 186 102 -310 -307 503 -230 -366 304 20 -17 -69 82 -435 418 -214 226 -317 -409 -188 -144 -380 -225 -363 62 95 -335 285 88 -238 -26 354 117 308 -225 -371 399 -55 -434 316 -193 -104 -7 205 865 -311 -197 118 -101 -269 -400 -213 408 -35 299 -196 37 31 -77 34 80]
+[36m[pool|26-12-19 08:12:49.676] show_min_lift: 515571 / 515571 chunks done, elapsed: 46.563s, cpu: 547.135s(avg: 11.75), 12 thread(s) working, bw: 13.52 GB/s[0m
+[36m[pool|26-12-19 08:12:49.676] load stall: 0.047s, H2D: 313.432s(bw: 1.83 GB/s), D2H: 0.000s(bw: -nan GB/s)[0m
+[36m[pool|26-12-19 08:12:49.676] kernel: 44.992s(bw: 12.76 GB/s), unpack 4.235s(bw: 135.61 GB/s), pack 0.000s(bw: inf GB/s), device bw: 11.67 GB/s[0m
+[36m[pool|26-12-19 08:12:49.676] [0mexit keyfunc show_min_lift[0m
+[rss] epoch_ms=1797667969676 phase=solve_done csd=146 rss_gib=920.086 hwm_gib=927.190 available_gib=41.708

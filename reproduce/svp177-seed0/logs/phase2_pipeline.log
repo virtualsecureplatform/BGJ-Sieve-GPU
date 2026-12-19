@@ -1,0 +1,24 @@
+[2026-12-18 06:12:58 UTC] === SVP-177 seed 0 Phase 2 Zero-Spill Sieve CSD 60 -> 146 + Dual-Hash Gate 1 ===
+[2026-12-18 06:12:58 UTC] START csd60_145: --TSD 145 --MLD 120 (arena=592G, bwc=240G, batch0=128, zero spill)
+[2026-12-19 00:23:52 UTC] DONE sieve145 in 65454s (18h 10m 54s)
+  [csd60_145] Best [pos 0]: norm=3612.817460 (1.077522 GH, norm2=13052450, margin=-658252)
+[2026-12-19 00:23:52 UTC] Cloning CSD 145 checkpoint to sieve_csd146 via XFS reflink...
+[2026-12-19 00:24:41 UTC] START csd146: --CSD 145 --TSD 146 --MLD 120 (arena=676G, bwc=160G, batch0=64, zero spill)
+[2026-12-19 01:02:57 UTC] === SVP-177 seed 0 Phase 2 Zero-Spill Sieve CSD 60 -> 146 + Dual-Hash Gate 1 ===
+[2026-12-19 01:02:57 UTC] Cloning CSD 145 checkpoint to sieve_csd146 via XFS reflink...
+[2026-12-19 01:04:44 UTC] START csd146: --CSD 145 --TSD 146 --MLD 120 (arena=676G, bwc=160G, batch0=64, zero spill)
+[2026-12-19 08:14:04 UTC] DONE sieve146 in 25760s (7h 09m 20s)
+  [csd146] Best [pos 0]: norm=3603.244649 (1.074667 GH, norm2=12983372, margin=-589174)
+[2026-12-19 08:14:05 UTC] Cloning CSD 146 checkpoint to sieve_csd146_dh via XFS reflink...
+[2026-12-19 08:14:39 UTC] START dh146: --task dh --POS 0 (ESD=31, HD_DH_MAXTIME=5400, arena=650G, bwc=180G)
+[2026-12-19 08:32:21 UTC] DONE dh146 in 1062s (0h 17m 42s)
+  [dh146] No [pos 0] vector logged.
+[2026-12-19 08:32:22 UTC] === Phase 2 COMPLETE (DH146 missed target; CSD 146 checkpoint preserved for CSD 147) ===
+[2026-12-19 08:33:41 UTC] === SVP-177 seed 0 Phase 2 Zero-Spill Sieve CSD 60 -> 146 + Dual-Hash Gate 1 ===
+[2026-12-19 08:33:41 UTC] Cloning CSD 146 checkpoint to sieve_csd146_dh via XFS reflink...
+[2026-12-19 08:35:16 UTC] START dh146: --task dh --POS 0 (ESD=31, HD_DH_MAXTIME=5400, arena=745G, bwc=96G)
+[2026-12-19 10:26:09 UTC] DONE dh146 in 6653s (1h 50m 53s)
+  [dh146] Best [pos 0]: norm=3516.986636 (1.048940 GH, norm2=12369195, margin=25003)
+  [dh146] *** SOLVED SVP-177 SEED 0! Verified mod p == 0, gcd=1, norm=3516.986636 (1.048940 GH) ***
+  [dh146] Saved: /mnt/nvme_raid0/bgj-sieve-gpu/work/svp177_seed0/solution_svp177_seed0_12369195.txt and /home/work-bleaker/kmatsuoka/sources/SVP-workspace/solution_svp177_seed0_12369195.txt
+[2026-12-19 10:26:09 UTC] === SOLVED AT DH146! ===
