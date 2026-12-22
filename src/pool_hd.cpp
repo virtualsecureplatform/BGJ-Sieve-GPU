@@ -1453,7 +1453,7 @@ int ut_checker_t::trigger_batch() {
     long curr_hold = _uid_table->hold();
     #if ENABLE_PROFILING
     {
-        long table_frag_size = (table_size / UidTable::ut_split + 1) * 24;
+        long table_frag_size = (table_size / UidTable::ut_split + 1) * _uid_table->est_bytes_per_entry();
         long max_avail_frags = table_dram_slimit / table_frag_size > UidTable::ut_split ? 
                                 UidTable::ut_split : table_dram_slimit / table_frag_size;
         lg_dbg("ut_checker new batch, #to_check = %d, #to_rm = %d, #avail_frag = %d(%.2f GB)", 
@@ -1482,18 +1482,18 @@ int ut_checker_t::input_done() {
 }
 
 int ut_checker_t::batch(long tid, long table_size, long current_hold) {
-    long table_frag_size = (table_size / UidTable::ut_split + 1) * 24;
+    long table_frag_size = (table_size / UidTable::ut_split + 1) * _uid_table->est_bytes_per_entry();
     long max_avail_frags = table_dram_slimit / table_frag_size > UidTable::ut_split ? 
                            UidTable::ut_split : table_dram_slimit / table_frag_size;
     long batch_start_pt = 0;
     {   
         long curr_hits = 0;
-        for (long i = 0; i < max_avail_frags; i++) if (_uid_table->_tables[i]) curr_hits++;
+        for (long i = 0; i < max_avail_frags; i++) if (_uid_table->is_loaded(i)) curr_hits++;
 
         long max_hits = curr_hits;
         for (long i = 0; i < UidTable::ut_split - 1; i++) {
-            if (_uid_table->_tables[i]) curr_hits--;
-            if (_uid_table->_tables[(i + max_avail_frags) % UidTable::ut_split]) curr_hits++;
+            if (_uid_table->is_loaded(i)) curr_hits--;
+            if (_uid_table->is_loaded((i + max_avail_frags) % UidTable::ut_split)) curr_hits++;
             if (curr_hits > max_hits) {
                 max_hits = curr_hits;
                 batch_start_pt = i + 1;
@@ -1515,7 +1515,7 @@ int ut_checker_t::batch(long tid, long table_size, long current_hold) {
         long to_load[UidTable::ut_split] = {};
         long num_to_load = 0;
         for (long i = start;; i = (i + 1) % UidTable::ut_split) {
-            if (_uid_table->_tables[i] == NULL) to_load[num_to_load++] = i;
+            if (!_uid_table->is_loaded(i)) to_load[num_to_load++] = i;
             if (i == (end + UidTable::ut_split - 1) % UidTable::ut_split) break;
         }
         long to_dump[UidTable::ut_split] = {};
@@ -1523,7 +1523,7 @@ int ut_checker_t::batch(long tid, long table_size, long current_hold) {
         for (long i = start;;) {
             i = (i - 1 + UidTable::ut_split) % UidTable::ut_split;
             if (num_to_dump >= current_hold + num_to_load - max_avail_frags) break;
-            if (_uid_table->_tables[i]) to_dump[num_to_dump++] = i;
+            if (_uid_table->is_loaded(i)) to_dump[num_to_dump++] = i;
         }
         current_hold = current_hold + num_to_load - num_to_dump;
         pthread_barrier_wait(&_ut_barrier);

@@ -22,14 +22,30 @@ uint64_t sampleU() {
 }
 
 UidTable::UidTable() {
+    const char *env = getenv("HD_COMPACT_UID_TABLE");
+    _use_compact = (env && atoi(env) != 0);
     for (long i = 0; i < ut_split; i++) _size[i] = 0;
     for (long i = 0; i < ut_split; i++) pthread_spin_init(&_locks[i], PTHREAD_PROCESS_SHARED);
-    for (long i = 0; i < ut_split; i++) _tables[i] = new Uset();
+    for (long i = 0; i < ut_split; i++) {
+        if (_use_compact) {
+            _tables[i] = NULL;
+            _ctables[i] = new CompactUset();
+        } else {
+            _tables[i] = new Uset();
+            _ctables[i] = NULL;
+        }
+    }
+    if (_use_compact) {
+        fprintf(stderr, "[uid] compact 6-byte UidTable enabled (8192 shards, 61-bit effective key, 80%% load, 1.25x growth)\n");
+    }
     this->set_dirname(".uid");
 }
 
 UidTable::~UidTable() {
-    for (long i = 0; i < ut_split; i++) delete _tables[i];
+    for (long i = 0; i < ut_split; i++) {
+        delete _tables[i];
+        delete _ctables[i];
+    }
     for (long i = 0; i < ut_split; i++) pthread_spin_destroy(&_locks[i]);
 }
 
@@ -41,7 +57,11 @@ uint64_t UidTable::size() {
 
 uint64_t UidTable::hold() {
     uint64_t ret = 0;
-    for (long i = 0; i < ut_split; i++) if (_tables[i]) ret++;
+    if (_use_compact) {
+        for (long i = 0; i < ut_split; i++) if (_ctables[i]) ret++;
+    } else {
+        for (long i = 0; i < ut_split; i++) if (_tables[i]) ret++;
+    }
     return ret;
 }
 
@@ -142,6 +162,14 @@ int UidTable::set_num_threads(int num_threads) {
 int UidTable::insert(uint64_t uid) {
     uid = this->normalize(uid);
     int pos = uid % ut_split;
+    if (_use_compact) {
+        if (_ctables[pos] == NULL) return -1;
+        pthread_spin_lock(&_locks[pos]);
+        int ret = _ctables[pos]->insert(uid) ? 1 : 0;
+        if (ret) _size[pos]++;
+        pthread_spin_unlock(&_locks[pos]);
+        return ret;
+    }
     if (_tables[pos] == NULL) return -1;
     pthread_spin_lock(&_locks[pos]);
     int ret = _tables[pos]->insert(uid).second ? 1 : 0;
@@ -153,6 +181,14 @@ int UidTable::insert(uint64_t uid) {
 int UidTable::erase(uint64_t uid) {
     uid = this->normalize(uid);
     int pos = uid % ut_split;
+    if (_use_compact) {
+        if (_ctables[pos] == NULL) return -1;
+        pthread_spin_lock(&_locks[pos]);
+        int ret = _ctables[pos]->erase(uid) ? 1 : 0;
+        if (ret) _size[pos]--;
+        pthread_spin_unlock(&_locks[pos]);
+        return ret;
+    }
     if (_tables[pos] == NULL) return -1;
     pthread_spin_lock(&_locks[pos]);
     int ret = _tables[pos]->erase(uid) ? 1 : 0;
@@ -164,6 +200,13 @@ int UidTable::erase(uint64_t uid) {
 int UidTable::check(uint64_t uid) {
     uid = this->normalize(uid);
     int pos = uid % ut_split;
+    if (_use_compact) {
+        if (_ctables[pos] == NULL) return -1;
+        pthread_spin_lock(&_locks[pos]);
+        int ret = _ctables[pos]->count(uid) ? 1 : 0;
+        pthread_spin_unlock(&_locks[pos]);
+        return ret;
+    }
     if (_tables[pos] == NULL) return -1;
     pthread_spin_lock(&_locks[pos]);
     int ret = _tables[pos]->count(uid) ? 1 : 0;
@@ -184,6 +227,19 @@ int UidTable::dump_table(long table_id) {
     #else
     snprintf(filename, 64, "%s%04ld", _prefix, table_id);
     #endif
+
+    if (_use_compact) {
+        pthread_spin_lock(&_locks[table_id]);
+        if (!_ctables[table_id]->dump(filename)) {
+            pthread_spin_unlock(&_locks[table_id]);
+            fprintf(stderr, "[Error] UidTable::dump_table: compact dump failed\n");
+            return -1;
+        }
+        delete _ctables[table_id];
+        _ctables[table_id] = NULL;
+        pthread_spin_unlock(&_locks[table_id]);
+        return 0;
+    }
 
     phmap::BinaryOutputArchive ar(filename);
 
@@ -213,6 +269,19 @@ int UidTable::load_table(long table_id) {
     snprintf(filename, 64, "%s%04ld", _prefix, table_id);
     #endif
 
+    if (_use_compact) {
+        pthread_spin_lock(&_locks[table_id]);
+        if (!_ctables[table_id]) _ctables[table_id] = new CompactUset();
+        if (!_ctables[table_id]->load(filename)) {
+            pthread_spin_unlock(&_locks[table_id]);
+            fprintf(stderr, "[Error] UidTable::load_table: compact load failed\n");
+            return -1;
+        }
+        remove(filename);
+        pthread_spin_unlock(&_locks[table_id]);
+        return 0;
+    }
+
     phmap::BinaryInputArchive ar(filename);
 
     pthread_spin_lock(&_locks[table_id]);
@@ -240,18 +309,33 @@ int UidTable::reset_hash_function(long CSD, const uint64_t *restored) {
     #pragma omp parallel for num_threads(_num_threads)
     for (long i = 0; i < ut_split; i++) {
         pthread_spin_lock(&_locks[i]);
-        if (_tables[i]) {
-            delete _tables[i];
+        if (_use_compact) {
+            if (_ctables[i]) {
+                delete _ctables[i];
+            } else {
+                char filename[64];
+                #if MULTI_SSD
+                snprintf(filename, 64, "%s/%s/.Ufile-%04ld", _dir, hw::ssd_name(i), i);
+                #else
+                snprintf(filename, 64, "%s%04ld", _prefix, i);
+                #endif
+                remove(filename);
+            }
+            _ctables[i] = new CompactUset();
         } else {
-            char filename[64];
-            #if MULTI_SSD
-            snprintf(filename, 64, "%s/%s/.Ufile-%04ld", _dir, hw::ssd_name(i), i);
-            #else
-            snprintf(filename, 64, "%s%04ld", _prefix, i);
-            #endif
-            remove(filename);
+            if (_tables[i]) {
+                delete _tables[i];
+            } else {
+                char filename[64];
+                #if MULTI_SSD
+                snprintf(filename, 64, "%s/%s/.Ufile-%04ld", _dir, hw::ssd_name(i), i);
+                #else
+                snprintf(filename, 64, "%s%04ld", _prefix, i);
+                #endif
+                remove(filename);
+            }
+            _tables[i] = new Uset();
         }
-        _tables[i] = new Uset();
         _size[i] = 0;
         pthread_spin_unlock(&_locks[i]);
     }

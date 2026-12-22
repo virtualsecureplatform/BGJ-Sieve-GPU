@@ -1801,7 +1801,10 @@ template <class logger_t> pwc_manager_tmpl<logger_t>::~pwc_manager_tmpl() {
 }
 
 template <class logger_t> pwc_manager_tmpl<logger_t>::pwc_manager_tmpl() : 
-                          pwc_manager_tmpl(pwc_default_loading_threads, pwc_default_syncing_threads, pwc_default_max_cached_chunks) {}
+                          pwc_manager_tmpl(
+                              (getenv("HD_PWC_IO_THREADS") && atoi(getenv("HD_PWC_IO_THREADS")) > 0) ? atoi(getenv("HD_PWC_IO_THREADS")) : pwc_default_loading_threads,
+                              (getenv("HD_PWC_IO_THREADS") && atoi(getenv("HD_PWC_IO_THREADS")) > 0) ? atoi(getenv("HD_PWC_IO_THREADS")) : pwc_default_syncing_threads,
+                              pwc_default_max_cached_chunks) {}
 
 #if MULTI_SSD
 #include <sys/stat.h>

@@ -597,7 +597,7 @@ struct red_buffer_holder_t {
 };
 
 struct buc_iterator_t {
-    static constexpr int pfch_ahead = 8;
+    int pfch_ahead = 8;
 
     buc_iterator_t(Bucketer_t *bucketer);
 

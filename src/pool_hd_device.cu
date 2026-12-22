@@ -13,6 +13,7 @@ using namespace nvcuda;
 
 #include <algorithm>    // for sort, maybe...
 #include <chrono>
+#include <sys/mman.h>
 #include <thread>
 #include <vector>
 #include <unordered_map>
@@ -249,12 +250,28 @@ struct chunk_arena_t {
         }
         CHECK_CUDA_ERR(cudaHostRegister(space, hp_size, cudaHostAllocPortable));
         #else
-        if (posix_memalign((void **)&space, 4096, arena_nbytes)) {
+        const char *thp_env = getenv("HD_THP_ARENA");
+        const bool use_thp = thp_env && atoi(thp_env) != 0;
+        const size_t align_bytes = use_thp ? (2ULL << 20) : 4096ULL;
+        const size_t alloc_nbytes = use_thp
+            ? (((arena_nbytes + (2ULL << 20) - 1ULL) / (2ULL << 20)) * (2ULL << 20))
+            : arena_nbytes;
+        if (posix_memalign((void **)&space, align_bytes, alloc_nbytes)) {
             fprintf(stderr, "[Error] chunk arena allocation of %.2f GiB failed\n",
-                    arena_nbytes / 1073741824.0);
+                    alloc_nbytes / 1073741824.0);
             abort();
         }
-        CHECK_CUDA_ERR(cudaHostRegister(space, arena_nbytes, cudaHostAllocPortable));
+        if (use_thp) {
+            if (madvise(space, alloc_nbytes, MADV_HUGEPAGE) != 0) {
+                perror("[Warning] madvise(MADV_HUGEPAGE) failed");
+            }
+        }
+        auto reg_t0 = std::chrono::steady_clock::now();
+        CHECK_CUDA_ERR(cudaHostRegister(space, alloc_nbytes, cudaHostAllocPortable));
+        double reg_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - reg_t0).count();
+        fprintf(stderr, "[arena] %s %.2f GiB %s registered in %.2fs\n",
+                compact ? "bucket" : "regular", alloc_nbytes / 1073741824.0,
+                use_thp ? "(THP 2MiB)" : "(4KiB)", reg_s);
         #endif
 
         for (long i = 0; i < max_cached_chunks; i++) {
