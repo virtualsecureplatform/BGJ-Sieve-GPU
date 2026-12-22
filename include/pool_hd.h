@@ -865,6 +865,19 @@ struct pwc_manager_tmpl {
         return e ? (atoi(e) != 0) : true;
     }
     bool _lazy_sync = __lazy_sync_env();
+    static bool __pin_prefix_env() {
+        const char *e = getenv("HD_PWC_PIN_PREFIX");
+        return e ? (atoi(e) != 0) : false;
+    }
+    bool _pin_prefix = __pin_prefix_env();
+    int32_t _spill_cache = 0;
+    static constexpr int32_t _pin_spill_slots = 2048;
+    inline bool __pin_prefix_active() const {
+        return _hbm_pool_tier && _pin_prefix && _max_cached_chunks > 2 * _pin_spill_slots;
+    }
+    inline long __pin_prefix_limit() const {
+        return _max_cached_chunks - _pin_spill_slots;
+    }
     // Bucket chunks contain only exact int8 vectors and int32 norms.  Pool and
     // solution chunks retain score/u as well.
     bool _compact_vec_norm;
@@ -1284,15 +1297,24 @@ template <class logger_t> int32_t pwc_manager_tmpl<logger_t>::__fetch_cache_for(
     volatile chunk_status_t *_chunk_status_vol = reinterpret_cast<volatile chunk_status_t*>(_chunk_status);
     volatile chunk_t *_cached_chunks_vol = reinterpret_cast<volatile chunk_t*>(_cached_chunks);
 
+    const bool pin_active = __pin_prefix_active();
+    const bool in_spill_zone = pin_active && (chunk_id >= __pin_prefix_limit());
+    const int32_t zone_lo = pin_active ? (in_spill_zone ? (int32_t)__pin_prefix_limit() : 0) : 0;
+    const int32_t zone_hi = pin_active ? (in_spill_zone ? (int32_t)_max_cached_chunks : (int32_t)__pin_prefix_limit()) : (int32_t)_max_cached_chunks;
+    const long zone_len = (long)(zone_hi - zone_lo);
+    int32_t &clock_hand = in_spill_zone ? _spill_cache : _last_cache;
+    int32_t start_id = clock_hand + 1;
+    if (start_id < zone_lo || start_id >= zone_hi) start_id = zone_lo;
+
     const char *timeout_env = getenv("HD_CACHE_WAIT_TIMEOUT_S");
     const long timeout_s = timeout_env ? atol(timeout_env) : 0;
     const auto wait_start = std::chrono::steady_clock::now();
     long scanned = 0;
-    for (int32_t cache_id = _last_cache + 1;; cache_id++) {
-        if (cache_id >= _max_cached_chunks) cache_id %= _max_cached_chunks;
+    for (int32_t cache_id = start_id;; cache_id++) {
+        if (cache_id >= zone_hi) cache_id = zone_lo;
         // lazy mode can leave every cached chunk dirty (= unevictable); a
         // full fruitless scan means we must write some out to make progress
-        if (++scanned >= 2 * _max_cached_chunks) {
+        if (++scanned >= 2 * zone_len) {
             scanned = 0;
             if (timeout_s > 0 && std::chrono::steady_clock::now() - wait_start >
                     std::chrono::seconds(timeout_s)) {
@@ -1318,7 +1340,7 @@ template <class logger_t> int32_t pwc_manager_tmpl<logger_t>::__fetch_cache_for(
             pthread_spin_lock(&_cached_chunks_lock);
             if (_cached_chunks_vol[cache_id].id == -1) {
                 _cached_chunks[cache_id].id = chunk_id;
-                _last_cache = cache_id;
+                clock_hand = cache_id;
                 pthread_spin_unlock(&_cached_chunks_lock);
                 
                 _cached_chunks[cache_id].size = _chunk_status[chunk_id] & _ck_size_mask;
@@ -1371,7 +1393,7 @@ template <class logger_t> int32_t pwc_manager_tmpl<logger_t>::__fetch_cache_for(
             }
 
             _cached_chunks[cache_id].id = chunk_id;
-            _last_cache = cache_id;
+            clock_hand = cache_id;
             pthread_spin_unlock(&_cached_chunks_lock);
 
             chunk_status_t new_status = _chunk_status[old_chunk_id];
@@ -2051,6 +2073,22 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release(long chunk_id)
 
 template <class logger_t> int pwc_manager_tmpl<logger_t>::release_sync(long chunk_id) {
     lg_init();
+    const bool is_spill_chunk = __pin_prefix_active() && (chunk_id >= __pin_prefix_limit());
+    if (is_spill_chunk) {
+        // Zone-1 spill chunks sync immediately so they never stall behind
+        // Zone-0's lazy-sync queue when Zone 1 recycles its 2048 slots.
+        pthread_spin_lock(&_locks[chunk_id % pwc_locks]);
+        chunk_status_t new_status = _chunk_status[chunk_id];
+        new_status &= ~(_ck_writing | _ck_reading | _ck_to_sync);
+        new_status |= _ck_syncing;
+        _chunk_status[chunk_id] = new_status;
+        pthread_spin_unlock(&_locks[chunk_id % pwc_locks]);
+        _num_syncing_chunks++;
+        _syncing_pool.push([=]() { __sync_chunk(chunk_id); });
+        lg_exit();
+        return 0;
+    }
+
     if (_chunk_status[chunk_id] & _ck_to_sync) {
         _chunk_status[chunk_id] &= ~(_ck_writing | _ck_reading);
         lg_exit();
