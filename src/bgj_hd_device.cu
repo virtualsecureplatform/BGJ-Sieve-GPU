@@ -398,13 +398,28 @@ int red_traits_t::num_threads(int CSD, int ESD, int strategy) {
     }
     if (strategy == Reducer_t::strategy_bgj3) {
         double tpb = BGJ3_DEFAULT_THREADS_PER_BUC;
+        if (const char *env = getenv("HD_BGJ3_TPB")) {
+            int v = atoi(env);
+            if (v == 1 || v == 2 || v == 4) tpb = v;
+        }
         double batch1 = BGJ3_DEFAULT_BATCH1;
+        if (const char *env = getenv("HD_BGJ3_BATCH1")) {
+            int v = atoi(env);
+            if (v == 64 || v == 128 || v == 256) batch1 = v;
+        }
         double batch2 = BGJ3_DEFAULT_BATCH2;
-        exp_gram_per_thread = (190 * (filter_taskVecs + _flt_out_max_size) + _out_max_size * 8) * tpb;
-        exp_gram_per_thread += taskVecs * 176 + _buc_max_size * 176 + d_norm_vecs * 4;
+        double csd16 = ((CSD + 15) / 16) * 16;
+        if (csd16 < RED_MIN_CSD16) csd16 = RED_MIN_CSD16;
+        exp_gram_per_thread = (190 * filter_taskVecs + (csd16 + 14) * _flt_out_max_size + _out_max_size * 8) * tpb;
+        exp_gram_per_thread += taskVecs * csd16 + _buc_max_size * csd16 + d_norm_vecs * 4;
         exp_gram_per_thread += batch1 * 176 + batch1 * _bk1_max_size * 8;
         exp_gram_per_thread += tpb * (batch2 * 176 + batch2 * _bk2_max_size * 8);
         limit = BGJ3_RED_DEFAULT_NUM_THREADS;
+        if (const char *env = getenv("HD_BGJ3_REDUCER_THREADS")) {
+            long requested = atol(env);
+            if (requested >= hw::gpu_num && requested <= RED_MAX_NUM_THREADS && requested % hw::gpu_num == 0)
+                limit = (int)requested;
+        }
     }
     if (strategy == Reducer_t::strategy_bgj3l) {
         double batch1 = BGJ3L_DEFAULT_BATCH1;
@@ -861,15 +876,31 @@ typename red_traits_t::bk_kernel_t red_traits_t::bk1_kernel_chooser(int CSD16, i
         #endif
     }
     if (strategy == Reducer_t::strategy_bgj3) {
-        if (CSD16 == 176 && batch1 == BGJ3_DEFAULT_BATCH1) kernel = _bucket_kernel<1, BGJ3_DEFAULT_BATCH1, 176>;
+        if (CSD16 == 176) {
+            if (batch1 == 256) kernel = _bucket_kernel<1, 256, 176>;
+            else if (batch1 == 128) kernel = _bucket_kernel<1, 128, 176>;
+            else if (batch1 == 64) kernel = _bucket_kernel<1, 64, 176>;
+        }
         #if BGJ_MIN_CSD16 < 176
-        if (CSD16 == 160 && batch1 == BGJ3_DEFAULT_BATCH1) kernel = _bucket_kernel<1, BGJ3_DEFAULT_BATCH1, 160>;
+        if (CSD16 == 160) {
+            if (batch1 == 256) kernel = _bucket_kernel<1, 256, 160>;
+            else if (batch1 == 128) kernel = _bucket_kernel<1, 128, 160>;
+            else if (batch1 == 64) kernel = _bucket_kernel<1, 64, 160>;
+        }
         #endif
         #if BGJ_MIN_CSD16 < 160
-        if (CSD16 == 144 && batch1 == BGJ3_DEFAULT_BATCH1) kernel = _bucket_kernel<1, BGJ3_DEFAULT_BATCH1, 144>;
+        if (CSD16 == 144) {
+            if (batch1 == 256) kernel = _bucket_kernel<1, 256, 144>;
+            else if (batch1 == 128) kernel = _bucket_kernel<1, 128, 144>;
+            else if (batch1 == 64) kernel = _bucket_kernel<1, 64, 144>;
+        }
         #endif
         #if BGJ_MIN_CSD16 < 144
-        if (CSD16 == 128 && batch1 == BGJ3_DEFAULT_BATCH1) kernel = _bucket_kernel<1, BGJ3_DEFAULT_BATCH1, 128>;
+        if (CSD16 == 128) {
+            if (batch1 == 256) kernel = _bucket_kernel<1, 256, 128>;
+            else if (batch1 == 128) kernel = _bucket_kernel<1, 128, 128>;
+            else if (batch1 == 64) kernel = _bucket_kernel<1, 64, 128>;
+        }
         #endif
     }
 
@@ -3305,8 +3336,9 @@ red_buffer_holder_t::red_buffer_holder_t(Reducer_t *reducer) {
     }
 
     const char *uid_dedup_env = getenv("HD_GPU_UID_DEDUP");
-    uid_dedup = strategy == Reducer_t::strategy_bgj2 &&
-                (!uid_dedup_env || atoi(uid_dedup_env) != 0);
+    const char *bgj3_uid_env = getenv("HD_BGJ3_GPU_UID_DEDUP");
+    uid_dedup = (strategy == Reducer_t::strategy_bgj2 && (!uid_dedup_env || atoi(uid_dedup_env) != 0)) ||
+                (strategy == Reducer_t::strategy_bgj3 && bgj3_uid_env && atoi(bgj3_uid_env) != 0);
     if (uid_dedup) {
         uint64_t needed = 2ULL * flt_out_max_size;
         uid_worker_hash_size = 1;
@@ -4657,6 +4689,9 @@ int red_buffer_holder_t::bgjm_out(int tid, int sid, int *size, int8_t **h_vec, i
     logger->ev_red_ssum += to_flt;
     #endif
     int device_ptr = hw::gpu_ptr(tid, num_threads);
+    const bool use_uid_dedup = uid_dedup;
+    uid_device_table_t *uid_table = use_uid_dedup ? &uid_tables[device_ptr] : NULL;
+    const uint32_t uid_epoch = use_uid_dedup ? uid_dedup_acquire(id, device_ptr, sstreams[id]) : 0;
     #if ENABLE_PROFILING
     CHECK_CUDA_ERR(cudaEventRecord(logger->fff_start[id], sstreams[id]));
     #endif
@@ -4668,14 +4703,34 @@ int red_buffer_holder_t::bgjm_out(int tid, int sid, int *size, int8_t **h_vec, i
         );
         fcs_kernel<<<fcs_blocks, fcs_threads, fcs_shmem, sstreams[id]>>>(d_vec_out[id], d_score_out[id],
             d_norm_out[id], d_u_out[id], d_num_flt_out[id], flt_out_max_size, data[id],
-            batch_num, reducer->goal_score, NULL, NULL, 0, 0, NULL, 0, NULL, NULL);
+            batch_num, reducer->goal_score,
+            uid_table ? uid_table->d_keys : NULL,
+            uid_table ? uid_table->d_tags : NULL,
+            uid_table ? uid_table->hash_mask : 0,
+            uid_epoch,
+            uid_table ? uid_table->d_occupied : NULL,
+            uid_table ? uid_table->insert_limit : 0,
+            use_uid_dedup ? d_num_uid_dup[id] : NULL,
+            use_uid_dedup ? d_num_uid_bypass[id] : NULL);
     }
     #if ENABLE_PROFILING
     CHECK_CUDA_ERR(cudaEventRecord(logger->fff_stop[id], sstreams[id]));
     #endif
 
     CHECK_CUDA_ERR(cudaMemcpyAsync(h_num_flt_out[id], d_num_flt_out[id], sizeof(int), cudaMemcpyDeviceToHost, sstreams[id]));
+    if (use_uid_dedup) {
+        CHECK_CUDA_ERR(cudaMemcpyAsync(h_num_flt_out[id] + 1, d_num_uid_dup[id], sizeof(uint32_t), cudaMemcpyDeviceToHost, sstreams[id]));
+        CHECK_CUDA_ERR(cudaMemcpyAsync(h_num_flt_out[id] + 2, d_num_uid_bypass[id], sizeof(uint32_t), cudaMemcpyDeviceToHost, sstreams[id]));
+    }
     CHECK_CUDA_ERR(cudaStreamSynchronize(sstreams[id]));
+    if (use_uid_dedup) {
+        #if ENABLE_PROFILING
+        logger->ev_red_usum += (uint32_t)h_num_flt_out[id][1];
+        logger->ev_uid_bypass += (uint32_t)h_num_flt_out[id][2];
+        #endif
+        uint32_t force_rotate = (uint32_t)h_num_flt_out[id][2] + (h_num_flt_out[id][0] > flt_out_max_size ? 1U : 0U);
+        uid_dedup_release(device_ptr, force_rotate);
+    }
     #if ENABLE_PROFILING
     logger->ev_flt_max = std::max((int)logger->ev_flt_max.load(), h_num_flt_out[id][0]);
     logger->ev_flt_ssum += std::min((long)h_num_flt_out[id][0], flt_out_max_size);
@@ -4705,7 +4760,7 @@ int red_buffer_holder_t::bgjm_out(int tid, int sid, int *size, int8_t **h_vec, i
         CHECK_CUDA_ERR(cudaEventElapsedTime(&fff_tt, logger->fff_start[id], logger->fff_stop[id]));
         logger->ev_d2h_us += 1000.f * d2h_tt;
         logger->ev_fff_us += 1000.f * fff_tt;
-        logger->ev_d2h_nbytes += h_num_flt_out[tid][0] * (CSD + 14);
+        logger->ev_d2h_nbytes += h_num_flt_out[id][0] * (CSD + 14);
     }
     #endif
 
@@ -5358,16 +5413,31 @@ int Reducer_t::auto_bgj_params_set(int bgj) {
     if (bgj == 3) {
         this->_strategy = strategy_bgj3;
         this->_alpha1   = BGJ3_DEFAULT_ALPHA1;
+        if (const char *env = getenv("HD_BGJ3_ALPHA1")) {
+            double v = atof(env);
+            if (v > 0.05 && v < 0.45) this->_alpha1 = v;
+        }
         this->_batch1   = BGJ3_DEFAULT_BATCH1;
+        if (const char *env = getenv("HD_BGJ3_BATCH1")) {
+            int v = atoi(env);
+            if (v == 64 || v == 128 || v == 256) this->_batch1 = v;
+        }
         this->_alpha2   = BGJ3_DEFAULT_ALPHA2;
+        if (const char *env = getenv("HD_BGJ3_ALPHA2")) {
+            double v = atof(env);
+            if (v > 0.15 && v < 0.50) this->_alpha2 = v;
+        }
         this->_batch2   = BGJ3_DEFAULT_BATCH2;
         this->bgj3_repeat = ceil(2.5 * pow(2.0, 0.07 * CSD) / 512.0);
         if (const char *env = getenv("HD_BGJ3_REPEAT")) {
             int v = atoi(env);
             if (v >= 1 && v <= 32) this->bgj3_repeat = v;
         }
-
         this->_threads_per_buc = BGJ3_DEFAULT_THREADS_PER_BUC;
+        if (const char *env = getenv("HD_BGJ3_TPB")) {
+            int v = atoi(env);
+            if (v == 1 || v == 2 || v == 4) this->_threads_per_buc = v;
+        }
     }
     if (bgj == 4) {
         this->_strategy = strategy_bgj3l;
@@ -5786,9 +5856,13 @@ int Reducer_t::_reduce(int tid) {
                     }
                     #endif
                     for (int b = sid; b < _batch1; b += _threads_per_buc) {
+                        static const bool sync_repeat = []() {
+                            const char *e = getenv("HD_BGJ3_SYNC_REPEAT");
+                            return e && atoi(e) != 0;
+                        }();
                         for (int i = 0; i < bgj3_repeat; i++) {
                             _red_buf->bgj3_run(tid, sid, b);
-                            if (i != bgj3_repeat - 1) CHECK_CUDA_ERR(cudaStreamSynchronize(_red_buf->sstreams[tid * _threads_per_buc + sid]));
+                            if (sync_repeat && i != bgj3_repeat - 1) CHECK_CUDA_ERR(cudaStreamSynchronize(_red_buf->sstreams[tid * _threads_per_buc + sid]));
                         }
 
                         count++;
