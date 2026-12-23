@@ -261,17 +261,26 @@ struct chunk_arena_t {
                     alloc_nbytes / 1073741824.0);
             abort();
         }
+        double touch_s = 0.0;
         if (use_thp) {
             if (madvise(space, alloc_nbytes, MADV_HUGEPAGE) != 0) {
                 perror("[Warning] madvise(MADV_HUGEPAGE) failed");
             }
+            auto touch_t0 = std::chrono::steady_clock::now();
+            const size_t step = (2ULL << 20);
+            const size_t n_pages = alloc_nbytes / step;
+            #pragma omp parallel for num_threads(32) schedule(static)
+            for (size_t p = 0; p < n_pages; p++) {
+                ((volatile char *)space)[p * step] = 0;
+            }
+            touch_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - touch_t0).count();
         }
         auto reg_t0 = std::chrono::steady_clock::now();
         CHECK_CUDA_ERR(cudaHostRegister(space, alloc_nbytes, cudaHostAllocPortable));
         double reg_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - reg_t0).count();
-        fprintf(stderr, "[arena] %s %.2f GiB %s registered in %.2fs\n",
+        fprintf(stderr, "[arena] %s %.2f GiB %s touch=%.2fs reg=%.2fs\n",
                 compact ? "bucket" : "regular", alloc_nbytes / 1073741824.0,
-                use_thp ? "(THP 2MiB)" : "(4KiB)", reg_s);
+                use_thp ? "(THP 2MiB)" : "(4KiB)", touch_s, reg_s);
         #endif
 
         for (long i = 0; i < max_cached_chunks; i++) {
@@ -2896,6 +2905,112 @@ int Pool_hd_t::load(long log_level) {
         pthread_spin_destroy(&stat_lock);
         lg_exit();
         return -1;
+    }
+
+    // Opt-in fast direct NVMe load (HD_FAST_LOAD=1): skips GPU norm/score/UID
+    // recomputation and UidTable insertion for contiguous checkpoints that fit
+    // in PWC cache. Only use when extend_left() immediately follows (which
+    // resets UidTable and recomputes all norms/scores/UIDs on GPU) or for DH.
+    const char *fast_load_env = getenv("HD_FAST_LOAD");
+    if (fast_load_env && atoi(fast_load_env) != 0 && ONE_TIME_IO &&
+        !exist_ids.empty() && wrong_name.empty() &&
+        (long)exist_ids.size() <= pwc_manager->max_cached_chunks()) {
+        bool contiguous = ((long)exist_ids.size() == (long)exist_ids[0] + 1);
+        for (size_t i = 0; contiguous && i < exist_ids.size(); i++) {
+            if (exist_ids[i] != (int32_t)(exist_ids.size() - 1 - i)) contiguous = false;
+        }
+        if (contiguous) {
+            auto fl_t0 = std::chrono::steady_clock::now();
+            const long nchunks = (long)exist_ids.size();
+            const size_t exp_bytes = 4096ULL + (size_t)chunk_max_nvecs * (size_t)(14 + CSD);
+            pwc_manager->prepare_exact_restore(nchunks);
+            for (int i = 0; i < 65536; i++) score_stat[i] = 0U;
+            std::atomic<long> total_vecs{0};
+            std::atomic<int> failed{0};
+            int nthr = 24;
+            const char *fl_thr_env = getenv("HD_FAST_LOAD_THREADS");
+            if (fl_thr_env && atoi(fl_thr_env) > 0) nthr = atoi(fl_thr_env);
+            #pragma omp parallel num_threads(nthr)
+            {
+                std::vector<uint64_t> local_stat(65536, 0);
+                #pragma omp for schedule(dynamic, 64)
+                for (long id = 0; id < nchunks; id++) {
+                    if (failed.load(std::memory_order_relaxed)) continue;
+                    char chunk_filename[256];
+                    #if MULTI_SSD
+                    snprintf(chunk_filename, sizeof(chunk_filename), "%s/%s/%s%06lx",
+                             pwc_manager->dir(), hw::ssd_name(id), pwc_manager->pfx(), id);
+                    #else
+                    snprintf(chunk_filename, sizeof(chunk_filename), "%s%06lx",
+                             pwc_manager->prefix(), id);
+                    #endif
+                    chunk_t *dst_chunk = pwc_manager->exact_restore_slot(id);
+                    char *meta_data = ((char *)dst_chunk->score) - 12;
+                    int fd = open(chunk_filename, O_RDONLY | O_DIRECT);
+                    if (fd < 0) fd = open(chunk_filename, O_RDONLY);
+                    if (fd < 0) { failed.store(1); continue; }
+                    size_t off = 0;
+                    while (off < exp_bytes) {
+                        ssize_t n = read(fd, meta_data + off, exp_bytes - off);
+                        if (n < 0 && errno == EINTR) continue;
+                        if (n <= 0) break;
+                        off += (size_t)n;
+                    }
+                    close(fd);
+                    if (off < 4096ULL + (size_t)chunk_max_nvecs * 14ULL ||
+                        *((uint8_t *)(&meta_data[10])) != index_l ||
+                        *((uint8_t *)(&meta_data[11])) != index_r ||
+                        *((uint64_t *)(&meta_data[2])) != basis_hash) {
+                        failed.store(1);
+                        continue;
+                    }
+                    uint16_t disk_cnt = *((uint16_t *)(&meta_data[0]));
+                    if (disk_cnt == 0 || disk_cnt > chunk_max_nvecs) {
+                        failed.store(1);
+                        continue;
+                    }
+                    int read_vecs = (int)((off - 4096ULL - (size_t)chunk_max_nvecs * 14ULL) / (size_t)CSD);
+                    if (read_vecs > chunk_max_nvecs) read_vecs = chunk_max_nvecs;
+                    if (read_vecs < chunk_max_nvecs) {
+                        memset(dst_chunk->norm + read_vecs, 0, (chunk_max_nvecs - read_vecs) * sizeof(int32_t));
+                        memset(dst_chunk->score + read_vecs, 0, (chunk_max_nvecs - read_vecs) * sizeof(uint16_t));
+                    }
+                    dst_chunk->size = 0;
+                    for (int j = 0; j < read_vecs; j++) {
+                        if (dst_chunk->score[j]) dst_chunk->size++;
+                    }
+                    if (dst_chunk->size != disk_cnt) {
+                        failed.store(1);
+                        continue;
+                    }
+                    _normalize_chunk(dst_chunk, CSD);
+                    for (int j = 0; j < dst_chunk->size; j++) local_stat[dst_chunk->score[j]]++;
+                    total_vecs.fetch_add(dst_chunk->size, std::memory_order_relaxed);
+                }
+                pthread_spin_lock(&stat_lock);
+                for (int s = 0; s < 65536; s++) score_stat[s] += local_stat[s];
+                pthread_spin_unlock(&stat_lock);
+            }
+            if (!failed.load()) {
+                pwc_manager->publish_exact_restore();
+                double fl_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - fl_t0).count();
+                double gb = (double)nchunks * (double)exp_bytes / 1e9;
+                fprintf(stderr, "[fast-load] %ld chunks (%ld vecs, %.1f GB) loaded in %.2fs (%.2f GB/s, %d threads)\n",
+                        nchunks, total_vecs.load(), gb, fl_s, gb / (fl_s > 1e-6 ? fl_s : 1e-6), nthr);
+                lg_info("%ld vectors fast-loaded to %ld chunks in %.2fs (%.2f GB/s)",
+                        total_vecs.load(), nchunks, fl_s, gb / (fl_s > 1e-6 ? fl_s : 1e-6));
+                pthread_spin_destroy(&lock);
+                pthread_spin_destroy(&stat_lock);
+                lg_exit();
+                return 0;
+            }
+            fprintf(stderr, "[fast-load] verification failed; aborting\n");
+            pwc_manager->abort_exact_restore();
+            pthread_spin_destroy(&lock);
+            pthread_spin_destroy(&stat_lock);
+            lg_exit();
+            return -1;
+        }
     }
 
     ut_checker_t ut_checker(ut_checker_t::type_others, this, uid_table, pwc_manager);

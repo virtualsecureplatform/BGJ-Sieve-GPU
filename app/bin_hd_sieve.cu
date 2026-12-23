@@ -658,7 +658,12 @@ int task_config_t::_run_final_sieve() {
         pool.load(3);
     }
 
-    pool.check(3);
+    const char *skip_chk = getenv("HD_SKIP_LOAD_CHECK");
+    if (skip_chk && atoi(skip_chk) != 0) {
+        fprintf(stderr, "[load] skipping redundant pool.check() (HD_SKIP_LOAD_CHECK=1)\n");
+    } else {
+        pool.check(3);
+    }
     if (mpi_sieve_prepare_working_pool(&pool)) return -1;
     mpi_sieve_report_dimension(&pool, "pool_ready");
     report_host_memory("pool_ready", pool.CSD);
@@ -1004,7 +1009,12 @@ int task_config_t::_run_dual_hash() {
 
     pool.load(3);
 
-    pool.check(3);
+    const char *skip_chk = getenv("HD_SKIP_LOAD_CHECK");
+    if (skip_chk && atoi(skip_chk) != 0) {
+        fprintf(stderr, "[load] skipping redundant pool.check() (HD_SKIP_LOAD_CHECK=1)\n");
+    } else {
+        pool.check(3);
+    }
 
     const char *replay_insert = getenv("HD_DH_REPLAY_INSERT");
     if (replay_insert && atoi(replay_insert) != 0) {
