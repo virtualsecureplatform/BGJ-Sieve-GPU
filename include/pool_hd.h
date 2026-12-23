@@ -883,6 +883,7 @@ struct pwc_manager_tmpl {
     bool _compact_vec_norm;
     bool _hbm_pool_tier = false;
     std::atomic<bool> _force_disk_flush{false};
+    std::atomic<bool> _draining_sync{false};
     inline void __malloc_chunk(chunk_t *chunk) {
         if (_compact_vec_norm) _malloc_bucket_chunk(chunk);
         else _malloc_chunk(chunk);
@@ -1327,7 +1328,7 @@ template <class logger_t> int32_t pwc_manager_tmpl<logger_t>::__fetch_cache_for(
                 fflush(stderr);
                 abort();
             }
-            if (_lazy_sync) __signal_sync_done();
+            if (_lazy_sync && !in_spill_zone) __signal_sync_done();
             usleep(500);
         }
 
@@ -1662,7 +1663,8 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__sync_chunk(long chu
     pthread_spin_unlock(&_locks[chunk_id % pwc_locks]);
     _num_syncing_chunks--;
     __notify_chunk_io();
-    __signal_sync_done();
+    if (!(_lazy_sync && __pin_prefix_active() && !_draining_sync.load(std::memory_order_relaxed)))
+        __signal_sync_done();
 
     #if ENABLE_PROFILING
     if (!hbm_stored) ev_ssd_st.fetch_add(1);
@@ -2212,6 +2214,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release_del(long chunk
 }
 
 template <class logger_t> void pwc_manager_tmpl<logger_t>::__drain_sync_queue() {
+    _draining_sync.store(true);
     for (;;) {
         pthread_spin_lock(&_to_sync_chunks_lock);
         bool empty = _to_sync_chunks.empty();
@@ -2220,6 +2223,7 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__drain_sync_queue() 
         __signal_sync_done();
         usleep(2000);
     }
+    _draining_sync.store(false);
 }
 
 template <class logger_t> int pwc_manager_tmpl<logger_t>::flush() {
