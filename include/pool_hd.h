@@ -871,7 +871,7 @@ struct pwc_manager_tmpl {
     }
     bool _pin_prefix = __pin_prefix_env();
     int32_t _spill_cache = 0;
-    static constexpr int32_t _pin_spill_slots = 2048;
+    static constexpr int32_t _pin_spill_slots = 8192;
     inline bool __pin_prefix_active() const {
         return _hbm_pool_tier && _pin_prefix && _max_cached_chunks > 2 * _pin_spill_slots;
     }
@@ -1333,7 +1333,30 @@ template <class logger_t> int32_t pwc_manager_tmpl<logger_t>::__fetch_cache_for(
 
         int32_t old_chunk_id = _cached_chunks[cache_id].id;
         if (old_chunk_id >= 0) {
-            if (_chunk_status[old_chunk_id] & _ck_busy) continue;
+            chunk_status_t st = _chunk_status[old_chunk_id];
+            if (st & _ck_busy) {
+                // In Zone 1 (spill ring), proactively flush dirty slots on eviction scan
+                // so they never stall behind Zone 0's lazy-sync queue and are only written
+                // when Zone 1 actually recycles the slot.
+                if (in_spill_zone && (st & _ck_to_sync) &&
+                    !(st & (_ck_loading | _ck_syncing | _ck_reading | _ck_writing)) &&
+                    _num_syncing_chunks.load() < pwc_max_parallel_sync_chunks) {
+                    pthread_spin_lock(&_locks[old_chunk_id % pwc_locks]);
+                    chunk_status_t cur = _chunk_status_vol[old_chunk_id];
+                    if ((cur & _ck_to_sync) &&
+                        !(cur & (_ck_loading | _ck_syncing | _ck_reading | _ck_writing))) {
+                        cur &= ~_ck_to_sync;
+                        cur |= _ck_syncing;
+                        _chunk_status[old_chunk_id] = cur;
+                        pthread_spin_unlock(&_locks[old_chunk_id % pwc_locks]);
+                        _num_syncing_chunks++;
+                        _syncing_pool.push([=]() { __sync_chunk(old_chunk_id); });
+                    } else {
+                        pthread_spin_unlock(&_locks[old_chunk_id % pwc_locks]);
+                    }
+                }
+                continue;
+            }
         }
         
         if (old_chunk_id == -1) {
@@ -2073,22 +2096,6 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release(long chunk_id)
 
 template <class logger_t> int pwc_manager_tmpl<logger_t>::release_sync(long chunk_id) {
     lg_init();
-    const bool is_spill_chunk = __pin_prefix_active() && (chunk_id >= __pin_prefix_limit());
-    if (is_spill_chunk) {
-        // Zone-1 spill chunks sync immediately so they never stall behind
-        // Zone-0's lazy-sync queue when Zone 1 recycles its 2048 slots.
-        pthread_spin_lock(&_locks[chunk_id % pwc_locks]);
-        chunk_status_t new_status = _chunk_status[chunk_id];
-        new_status &= ~(_ck_writing | _ck_reading | _ck_to_sync);
-        new_status |= _ck_syncing;
-        _chunk_status[chunk_id] = new_status;
-        pthread_spin_unlock(&_locks[chunk_id % pwc_locks]);
-        _num_syncing_chunks++;
-        _syncing_pool.push([=]() { __sync_chunk(chunk_id); });
-        lg_exit();
-        return 0;
-    }
-
     if (_chunk_status[chunk_id] & _ck_to_sync) {
         _chunk_status[chunk_id] &= ~(_ck_writing | _ck_reading);
         lg_exit();
