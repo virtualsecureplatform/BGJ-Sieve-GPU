@@ -2636,6 +2636,10 @@ int Bucketer_t::run() {
                 : (long)_max_batch0;
         const long target_batch0 =
             std::min(effective_max_batch0, (long)traits::l0_max_batch0_under(_num_buc_slimit));
+        static const long bwc_max_ready_cfg = []() {
+            const char *env = getenv("HD_BWC_MAX_READY");
+            return (env && env[0]) ? atol(env) : 0L;
+        }();
         for (;;) {
             int bwc_num_ready = _bwc->num_ready();
             bool ready_to_launch = false;
@@ -2646,6 +2650,10 @@ int Bucketer_t::run() {
             } else {
                 ready_to_launch = (_num_buc_slimit - bwc_num_ready > _min_batch0 &&
                                    bwc_num_ready < 2 * _min_batch0);
+            }
+            if (bwc_max_ready_cfg > 0 && !(flag & flag_stuck) && !mpi_sieve_active() &&
+                bwc_num_ready > bwc_max_ready_cfg) {
+                ready_to_launch = false;
             }
             if (ready_to_launch) break;
             _buc_cv.wait_for(buc_lock, std::chrono::milliseconds(250));
