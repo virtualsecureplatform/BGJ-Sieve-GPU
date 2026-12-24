@@ -56,12 +56,14 @@ struct bwc_manager_tmpl : private pwc_manager_tmpl<logger_t> {
     static constexpr long bwc_max_parallel_sync_chunks = BWC_MAX_PARALLEL_SYNC_CHUNKS;
     static constexpr long bwc_max_buckets = BWC_MAX_BUCKETS;
 #if HD_A100X2_1TB_CACHE_PROFILE
-    static constexpr long bwc_auto_prefetch_for_write = 128;
+    static constexpr long bwc_auto_prefetch_for_write = 256;
+    static constexpr long bwc_auto_prefetch_for_read = 8;
+    static constexpr long bwc_auto_prefetch_for_read_depth = 256;
 #else
     static constexpr long bwc_auto_prefetch_for_write = 64;
-#endif
     static constexpr long bwc_auto_prefetch_for_read = 8;
     static constexpr long bwc_auto_prefetch_for_read_depth = 64;
+#endif
     static constexpr long bwc_bucket_locks = 256;
 
     // Dual-hash buckets retain u/score for insertion reconstruction; ordinary

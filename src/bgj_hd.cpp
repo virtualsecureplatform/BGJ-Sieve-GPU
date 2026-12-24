@@ -766,12 +766,31 @@ template <class logger_t> long bwc_manager_tmpl<logger_t>::pop_bucket(int device
     }
     if (ret == -1 && _num_ready_buckets) {
         int32_t ready_ptr = -1;
+        int best_res = -1;
         for (int32_t i = _num_ready_buckets - 1; i >= 0; i--) {
             int32_t candidate = _ready_bucket_id[i];
             if (!(_bucket[candidate].status & l0_bucket_t::_bk_hbm) ||
                 device_ptr < 0 || _bucket[candidate].hbm_device == device_ptr) {
-                ready_ptr = i;
-                break;
+                if (_bucket[candidate].status & l0_bucket_t::_bk_hbm) {
+                    ready_ptr = i;
+                    break;
+                }
+                // Most-Resident-First (MRF) with LIFO tie-breaking: consume and free
+                // the hottest RAM-resident bucket first so its chunks return immediately.
+                const int32_t nck = _bucket[candidate].num_chunks;
+                int res = 0;
+                if (nck > 0) {
+                    const int32_t step = nck > 32 ? (nck / 32) : 1;
+                    for (int32_t k = 0; k < nck; k += step) {
+                        const int32_t cid = _bucket[candidate].chunk_ids[k];
+                        if (_chunk_status[cid] & _ck_caching) res++;
+                    }
+                }
+                if (res > best_res) {
+                    best_res = res;
+                    ready_ptr = i;
+                    if (best_res >= 32) break;
+                }
             }
         }
         if (ready_ptr >= 0) {

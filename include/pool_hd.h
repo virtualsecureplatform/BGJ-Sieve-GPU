@@ -971,6 +971,7 @@ struct pwc_manager_tmpl {
     int32_t *_flat_slot = nullptr;
     std::atomic<int32_t> _flat_next_slot{0};
     bool _flat_ephemeral = false;
+    std::atomic<long> _num_dirty_cached{0};
     pthread_spinlock_t _flat_slot_lock;
     std::vector<int32_t> _flat_free_slots;
     int32_t __alloc_flat_slot() {
@@ -1423,12 +1424,13 @@ template <class logger_t> int32_t pwc_manager_tmpl<logger_t>::__fetch_cache_for(
     const char *timeout_env = getenv("HD_CACHE_WAIT_TIMEOUT_S");
     const long timeout_s = timeout_env ? atol(timeout_env) : 0;
     const auto wait_start = std::chrono::steady_clock::now();
+    const long scan_yield_limit = (_flat_ephemeral && _spill_flat_fd >= 0) ? 1024L : (2 * zone_len);
     long scanned = 0;
     for (int32_t cache_id = start_id;; cache_id++) {
         if (cache_id >= zone_hi) cache_id = zone_lo;
         // lazy mode can leave every cached chunk dirty (= unevictable); a
         // full fruitless scan means we must write some out to make progress
-        if (++scanned >= 2 * zone_len) {
+        if (++scanned >= scan_yield_limit) {
             scanned = 0;
             if (timeout_s > 0 && std::chrono::steady_clock::now() - wait_start >
                     std::chrono::seconds(timeout_s)) {
@@ -1442,17 +1444,17 @@ template <class logger_t> int32_t pwc_manager_tmpl<logger_t>::__fetch_cache_for(
                 abort();
             }
             if (_lazy_sync && !in_spill_zone) __signal_sync_done();
-            usleep(500);
+            usleep((_flat_ephemeral && _spill_flat_fd >= 0) ? 100 : 500);
         }
 
         int32_t old_chunk_id = _cached_chunks[cache_id].id;
         if (old_chunk_id >= 0) {
             chunk_status_t st = _chunk_status[old_chunk_id];
             if (st & _ck_busy) {
-                // In Zone 1 (spill ring), proactively flush dirty slots on eviction scan
-                // so they never stall behind Zone 0's lazy-sync queue and are only written
-                // when Zone 1 actually recycles the slot.
-                if (in_spill_zone && (st & _ck_to_sync) &&
+                // In Zone 1 (PWC spill ring) or flat-spill BWC, proactively flush dirty
+                // slots on eviction scan so loaders never stall behind a full-cache scan.
+                if ((in_spill_zone || (_flat_ephemeral && _spill_flat_fd >= 0)) &&
+                    (st & _ck_to_sync) &&
                     !(st & (_ck_loading | _ck_syncing | _ck_reading | _ck_writing)) &&
                     _num_syncing_chunks.load() < _max_parallel_sync_chunks) {
                     pthread_spin_lock(&_locks[old_chunk_id % pwc_locks]);
@@ -1462,6 +1464,7 @@ template <class logger_t> int32_t pwc_manager_tmpl<logger_t>::__fetch_cache_for(
                         cur &= ~_ck_to_sync;
                         cur |= _ck_syncing;
                         _chunk_status[old_chunk_id] = cur;
+                        _num_dirty_cached.fetch_sub(1, std::memory_order_relaxed);
                         pthread_spin_unlock(&_locks[old_chunk_id % pwc_locks]);
                         _num_syncing_chunks++;
                         _syncing_pool.push([=]() { __sync_chunk(old_chunk_id); });
@@ -1824,8 +1827,14 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__sync_chunk(long chu
     pthread_spin_unlock(&_locks[chunk_id % pwc_locks]);
     _num_syncing_chunks--;
     __notify_chunk_io();
-    if (!(_lazy_sync && __pin_prefix_active() && !_draining_sync.load(std::memory_order_relaxed)))
-        __signal_sync_done();
+    if (!(_lazy_sync && __pin_prefix_active() && !_draining_sync.load(std::memory_order_relaxed))) {
+        const bool bwc_watermark_mode = _flat_ephemeral && _spill_flat_fd >= 0 && _lazy_sync &&
+                                        !_draining_sync.load(std::memory_order_relaxed);
+        if (!bwc_watermark_mode ||
+            _num_dirty_cached.load(std::memory_order_relaxed) >= (_max_cached_chunks * 65) / 100) {
+            __signal_sync_done();
+        }
+    }
 
     #if ENABLE_PROFILING
     if (!hbm_stored) ev_ssd_st.fetch_add(1);
@@ -1902,6 +1911,7 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__signal_sync_done() 
                 status &= ~_ck_to_sync;
                 status |= _ck_syncing;
                 _chunk_status[chunk_id] = status;
+                _num_dirty_cached.fetch_sub(1, std::memory_order_relaxed);
                 pthread_spin_unlock(&_locks[chunk_id % pwc_locks]);
                 _num_syncing_chunks++;
                 _syncing_pool.push([=]() { __sync_chunk(chunk_id); });
@@ -2334,13 +2344,21 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release_sync(long chun
     }
 
     if (_lazy_sync) {
-        // defer the SSD write: mark dirty and queue only. If dirty chunks
-        // ever pin the whole cache, __fetch_cache_for pumps the queue.
+        // defer the SSD write: mark dirty and queue only. For flat-spill BWC,
+        // start proactive async writeback once dirty occupancy reaches 70% so
+        // ~30% of BWC RAM stays clean and eviction never stalls.
         pthread_spin_lock(&_to_sync_chunks_lock);
+        const bool newly_dirty = (_chunk_status[chunk_id] & _ck_to_sync) == 0;
         _chunk_status[chunk_id] |= _ck_to_sync;
+        if (newly_dirty) _num_dirty_cached.fetch_add(1, std::memory_order_relaxed);
         if (_queued_sync_chunks.insert(chunk_id).second) _to_sync_chunks.push(chunk_id);
         _chunk_status[chunk_id] &= ~(_ck_writing | _ck_reading);
         pthread_spin_unlock(&_to_sync_chunks_lock);
+        if (_flat_ephemeral && _spill_flat_fd >= 0 &&
+            _num_dirty_cached.load(std::memory_order_relaxed) >= (_max_cached_chunks * 70) / 100 &&
+            _num_syncing_chunks.load(std::memory_order_relaxed) < _max_parallel_sync_chunks) {
+            __signal_sync_done();
+        }
         lg_exit();
         return 0;
     }
@@ -2369,6 +2387,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::sync_release(long chun
 
     pthread_spin_lock(&_locks[chunk_id % pwc_locks]);
     chunk_status_t new_status = _chunk_status[chunk_id];
+    if (new_status & _ck_to_sync) _num_dirty_cached.fetch_sub(1, std::memory_order_relaxed);
     new_status &= ~(_ck_writing | _ck_reading | _ck_to_sync);
     new_status |= _ck_syncing;
     _chunk_status[chunk_id] = new_status;
@@ -2405,6 +2424,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release_del(long chunk
             if (old_slot >= 0) __free_flat_slot(old_slot);
         }
         pthread_spin_lock(&_locks[chunk_id % pwc_locks]);
+        if (_chunk_status[chunk_id] & _ck_to_sync) _num_dirty_cached.fetch_sub(1, std::memory_order_relaxed);
         _chunk_status[chunk_id] = _ck_size_mask;
         pthread_spin_unlock(&_locks[chunk_id % pwc_locks]);
 
@@ -2442,6 +2462,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release_del(long chunk
             if (old_slot >= 0) __free_flat_slot(old_slot);
         }
         pthread_spin_lock(&_locks[chunk_id % pwc_locks]);
+        if (_chunk_status[chunk_id] & _ck_to_sync) _num_dirty_cached.fetch_sub(1, std::memory_order_relaxed);
         _chunk_status[chunk_id] = _ck_size_mask;
         pthread_spin_unlock(&_locks[chunk_id % pwc_locks]);
 
