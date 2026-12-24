@@ -773,6 +773,70 @@ struct pwc_manager_tmpl {
             _chunk_status[id] = _ck_caching | chunk_status_t(id);
         }
     }
+    // Quiescent partial restore: loads pinned chunks into Zone-0 RAM slots and
+    // leaves unpinned chunks on disk (size set via set_partial_disk_size).
+    long prepare_partial_restore(long count) {
+        if (_compact_vec_norm || _num_chunks || count < 0 || count > long(_ck_cache_id_mask))
+            throw std::runtime_error("invalid partial restore reservation");
+        wait_work();
+        const long max_ram = __pin_prefix_active() ? __pin_prefix_limit() : _max_cached_chunks;
+        long next_slot = 0;
+        try {
+            for (long id = 0; id < count; ++id) {
+                const bool pin = !__is_spill_chunk(id) && (next_slot < max_ram);
+                if (pin) {
+                    if (_cached_chunks[next_slot].id != -1)
+                        throw std::runtime_error("nonempty partial restore cache");
+                    __malloc_chunk(&_cached_chunks[next_slot]);
+                    _cached_chunks[next_slot].id = id;
+                    _cached_chunks[next_slot].size = 0;
+                    _chunk_status[id] = _ck_caching | _ck_writing | chunk_status_t(next_slot);
+                    next_slot++;
+                } else {
+                    _chunk_status[id] = 0;
+                }
+                _num_chunks = id + 1;
+            }
+        } catch (...) { abort_partial_restore(); throw; }
+        _num_chunks = count;
+        _last_cache = next_slot ? next_slot - 1 : 0;
+        return next_slot;
+    }
+    chunk_t *partial_restore_slot(long id) {
+        if (id < 0 || id >= _num_chunks) return nullptr;
+        chunk_status_t st = _chunk_status[id];
+        if (!(st & _ck_caching)) return nullptr;
+        return &_cached_chunks[st & _ck_cache_id_mask];
+    }
+    void set_partial_disk_size(long id, int size) {
+        _chunk_status[id] = chunk_status_t(size);
+    }
+    void abort_partial_restore() noexcept {
+        for (long id = 0; id < _num_chunks; ++id) {
+            chunk_status_t st = _chunk_status[id];
+            if (st & _ck_caching) {
+                long slot = st & _ck_cache_id_mask;
+                _cached_chunks[slot].size = 0;
+                _chunk_status[id] = _ck_caching | chunk_status_t(slot);
+            } else {
+                _chunk_status[id] = 0;
+            }
+        }
+    }
+    void publish_partial_restore() {
+        for (long id = 0; id < _num_chunks; ++id) {
+            chunk_status_t st = _chunk_status[id];
+            if (st & _ck_caching) {
+                long slot = st & _ck_cache_id_mask;
+                if (_cached_chunks[slot].size <= 0 || _cached_chunks[slot].size > Pool_hd_t::chunk_max_nvecs)
+                    throw std::runtime_error("incomplete partial restore (ram)");
+                _chunk_status[id] = _ck_caching | chunk_status_t(slot);
+            } else {
+                if (st == 0 || st > Pool_hd_t::chunk_max_nvecs)
+                    throw std::runtime_error("incomplete partial restore (disk)");
+            }
+        }
+    }
     /// @brief try to prefetch a chunk
     int prefetch(long chunk_id);
     /// @brief will stall until the chunk is ready
@@ -869,7 +933,12 @@ struct pwc_manager_tmpl {
         const char *e = getenv("HD_PWC_PIN_PREFIX");
         return e ? (atoi(e) != 0) : false;
     }
+    static long __interleave_target_env() {
+        const char *e = getenv("HD_PWC_INTERLEAVE_TARGET");
+        return e ? atol(e) : 0L;
+    }
     bool _pin_prefix = __pin_prefix_env();
+    long _interleave_target = __interleave_target_env();
     int32_t _spill_cache = 0;
     static constexpr int32_t _pin_spill_slots = 8192;
     inline bool __pin_prefix_active() const {
@@ -878,6 +947,23 @@ struct pwc_manager_tmpl {
     inline long __pin_prefix_limit() const {
         return _max_cached_chunks - _pin_spill_slots;
     }
+    inline bool __is_spill_chunk(long chunk_id) const {
+        if (!__pin_prefix_active()) return false;
+        const long P = __pin_prefix_limit();
+        if (_interleave_target > P) {
+            if (chunk_id < 0 || chunk_id >= _interleave_target) return true;
+            // Exact Bresenham dispersion: exactly P chunks in [0, T) are pinned (return false)
+            return ((chunk_id + 1) * P) / _interleave_target == (chunk_id * P) / _interleave_target;
+        }
+        return chunk_id >= P;
+    }
+    // Flat pre-allocated spill backing file (HD_PWC_SPILL_FLAT=1) to avoid
+    // per-chunk XFS open()/ftruncate()/close() overhead during sieving.
+    int _spill_flat_fd = -1;
+    char _spill_flat_path[128] = {};
+    size_t _flat_slot_bytes = 0;
+    int32_t *_flat_slot = nullptr;
+    std::atomic<int32_t> _flat_next_slot{0};
     // Bucket chunks contain only exact int8 vectors and int32 norms.  Pool and
     // solution chunks retain score/u as well.
     bool _compact_vec_norm;
@@ -1299,7 +1385,7 @@ template <class logger_t> int32_t pwc_manager_tmpl<logger_t>::__fetch_cache_for(
     volatile chunk_t *_cached_chunks_vol = reinterpret_cast<volatile chunk_t*>(_cached_chunks);
 
     const bool pin_active = __pin_prefix_active();
-    const bool in_spill_zone = pin_active && (chunk_id >= __pin_prefix_limit());
+    const bool in_spill_zone = __is_spill_chunk(chunk_id);
     const int32_t zone_lo = pin_active ? (in_spill_zone ? (int32_t)__pin_prefix_limit() : 0) : 0;
     const int32_t zone_hi = pin_active ? (in_spill_zone ? (int32_t)_max_cached_chunks : (int32_t)__pin_prefix_limit()) : (int32_t)_max_cached_chunks;
     const long zone_len = (long)(zone_hi - zone_lo);
@@ -1473,27 +1559,49 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__load_chunk(long chu
         if (!_compact_vec_norm)
             memset(dst_chunk->score, 0, Pool_hd_t::chunk_max_nvecs * sizeof(uint16_t));
     } else if (!hbm_loaded) {
-        int fd = open(chunk_filename, O_RDONLY | (ONE_TIME_IO ? O_DIRECT : 0));
+        const int32_t flat_slot = (_spill_flat_fd >= 0 && _flat_slot)
+            ? __atomic_load_n(&_flat_slot[chunk_id], __ATOMIC_ACQUIRE) : -1;
+        int fd = -1;
+        int read_bytes = 0;
+        bool open_ok = false;
+        if (flat_slot >= 0) {
+            open_ok = true;
+            const size_t io_bytes = 4096ULL + (size_t)Pool_hd_t::chunk_max_nvecs *
+                                              (size_t)(stored_fields_nbytes + _pool->CSD);
+            const off_t base_off = (off_t)flat_slot * (off_t)_flat_slot_bytes;
+            size_t got = 0;
+            while (got < io_bytes) {
+                ssize_t r = pread(_spill_flat_fd, meta_data + got, io_bytes - got, base_off + (off_t)got);
+                if (r < 0 && errno == EINTR) continue;
+                if (r <= 0) break;
+                got += (size_t)r;
+            }
+            read_bytes = (int)got;
+        } else {
+            fd = open(chunk_filename, O_RDONLY | (ONE_TIME_IO ? O_DIRECT : 0));
+            if (fd != -1) {
+                open_ok = true;
+                #if ONE_TIME_IO
+                read_bytes += read(fd, meta_data, 4096 + Pool_hd_t::chunk_max_nvecs *
+                                                   (stored_fields_nbytes + _pool->CSD));
+                #else
+                read_bytes += read(fd, meta_data, 12);
+                if (!_compact_vec_norm)
+                    read_bytes += read(fd, dst_chunk->score, sizeof(uint16_t) * Pool_hd_t::chunk_max_nvecs);
+                read_bytes += read(fd, dst_chunk->norm, sizeof(int32_t) * Pool_hd_t::chunk_max_nvecs);
+                if (!_compact_vec_norm)
+                    read_bytes += read(fd, dst_chunk->u, sizeof(uint64_t) * Pool_hd_t::chunk_max_nvecs);
+                #endif
+            }
+        }
 
-        if (fd == -1) {
+        if (!open_ok) {
             if (errno != ENOENT) lg_err("open %s failed, %s, treat as empty chunk", chunk_filename, strerror(errno));
             dst_chunk->size = 0;
             memset(dst_chunk->norm, 0, Pool_hd_t::chunk_max_nvecs * sizeof(int32_t));
             if (!_compact_vec_norm)
                 memset(dst_chunk->score, 0, Pool_hd_t::chunk_max_nvecs * sizeof(uint16_t));
         } else {
-            int read_bytes = 0;
-            #if ONE_TIME_IO
-            read_bytes += read(fd, meta_data, 4096 + Pool_hd_t::chunk_max_nvecs *
-                                               (stored_fields_nbytes + _pool->CSD));
-            #else
-            read_bytes += read(fd, meta_data, 12);
-            if (!_compact_vec_norm)
-                read_bytes += read(fd, dst_chunk->score, sizeof(uint16_t) * Pool_hd_t::chunk_max_nvecs);
-            read_bytes += read(fd, dst_chunk->norm, sizeof(int32_t) * Pool_hd_t::chunk_max_nvecs);
-            if (!_compact_vec_norm)
-                read_bytes += read(fd, dst_chunk->u, sizeof(uint64_t) * Pool_hd_t::chunk_max_nvecs);
-            #endif
             if (read_bytes < stored_fields_nbytes * Pool_hd_t::chunk_max_nvecs + 12) {
                 lg_err("chunk %lx corrupted, treat as empty chunk", chunk_id);
                 dst_chunk->size = 0;
@@ -1525,8 +1633,9 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__load_chunk(long chu
                     else memset(dst_chunk->score, 0, Pool_hd_t::chunk_max_nvecs * sizeof(uint16_t));
                 }
                 #if ONE_TIME_IO
+                const int file_csd = (read_r > read_l) ? (int)(read_r - read_l) : (int)_pool->CSD;
                 int read_vecs = (read_bytes - 12 - Pool_hd_t::chunk_max_nvecs *
-                                                   stored_fields_nbytes) / _pool->CSD;
+                                                   stored_fields_nbytes) / file_csd;
                 if (read_vecs > Pool_hd_t::chunk_max_nvecs) read_vecs = Pool_hd_t::chunk_max_nvecs;
                 if (read_vecs < 0) read_vecs = 0;
                 #else
@@ -1539,7 +1648,7 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__load_chunk(long chu
                            (Pool_hd_t::chunk_max_nvecs - read_vecs) * sizeof(uint16_t));
             }
 
-            close(fd);
+            if (fd != -1) close(fd);
         }
     }
 
@@ -1620,42 +1729,64 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__sync_chunk(long chu
     // flushes and waste the scarce HBM tier.  Dirty synchronization retains
     // its disk safety copy; the subsequent clean eviction is cached in HBM.
     const bool hbm_stored = false;
-    int fd = -1;
-    if (!hbm_stored)
-        fd = open(chunk_filename, O_WRONLY | O_CREAT | (ONE_TIME_IO ? O_DIRECT : 0), 0644);
-    if (!hbm_stored && fd == -1) {
-        lg_err("open %s failed, %s, nothing done", chunk_filename, strerror(errno));
-        if (_hbm_pool_tier && _pwc_hbm_writeback_enabled()) abort();
-    } else if (!hbm_stored) {
-        int write_bytes = 0;
-        #if ONE_TIME_IO
-        write_bytes += write(fd, meta_data, 4096 + Pool_hd_t::chunk_max_nvecs *
-                                                (stored_fields_nbytes + _pool->CSD));
-        #else
-        write_bytes += write(fd, meta_data, 12);
-        if (!_compact_vec_norm)
-            write_bytes += write(fd, src_chunk->score, sizeof(uint16_t) * Pool_hd_t::chunk_max_nvecs);
-        write_bytes += write(fd, src_chunk->norm, sizeof(int32_t) * Pool_hd_t::chunk_max_nvecs);
-        if (!_compact_vec_norm)
-            write_bytes += write(fd, src_chunk->u, sizeof(uint64_t) * Pool_hd_t::chunk_max_nvecs);
-        write_bytes += write(fd, src_chunk->vec, _pool->CSD * Pool_hd_t::chunk_max_nvecs);
-        #endif
-        if (write_bytes < stored_fields_nbytes * Pool_hd_t::chunk_max_nvecs +
-                          _pool->CSD * Pool_hd_t::chunk_max_nvecs + (ONE_TIME_IO ? 4096 : 12)) {
-            lg_err("bytes write to chunk %lx less than expect, ignored", chunk_id);
-            if (_hbm_pool_tier && _pwc_hbm_writeback_enabled()) abort();
+    const bool use_flat_write = !hbm_stored && _spill_flat_fd >= 0 && _flat_slot &&
+                                !_draining_sync.load(std::memory_order_relaxed);
+    if (use_flat_write) {
+        int32_t slot = __atomic_load_n(&_flat_slot[chunk_id], __ATOMIC_ACQUIRE);
+        if (slot < 0) slot = _flat_next_slot.fetch_add(1, std::memory_order_relaxed);
+        const size_t io_bytes = 4096ULL + (size_t)Pool_hd_t::chunk_max_nvecs *
+                                          (size_t)(stored_fields_nbytes + _pool->CSD);
+        const off_t base_off = (off_t)slot * (off_t)_flat_slot_bytes;
+        size_t sent = 0;
+        while (sent < io_bytes) {
+            ssize_t w = pwrite(_spill_flat_fd, meta_data + sent, io_bytes - sent, base_off + (off_t)sent);
+            if (w < 0 && errno == EINTR) continue;
+            if (w <= 0) {
+                lg_err("flat pwrite chunk %lx slot %d failed: %s", chunk_id, slot, strerror(errno));
+                abort();
+            }
+            sent += (size_t)w;
         }
-        if (ftruncate(fd, write_bytes) == -1) {
+        __atomic_store_n(&_flat_slot[chunk_id], slot, __ATOMIC_RELEASE);
+    } else {
+        int fd = -1;
+        if (!hbm_stored)
+            fd = open(chunk_filename, O_WRONLY | O_CREAT | (ONE_TIME_IO ? O_DIRECT : 0), 0644);
+        if (!hbm_stored && fd == -1) {
+            lg_err("open %s failed, %s, nothing done", chunk_filename, strerror(errno));
             if (_hbm_pool_tier && _pwc_hbm_writeback_enabled()) abort();
-            #if MULTI_SSD
-            lg_err("ftruncate %s/%s/%s%06lx failed, %s, ignored", _dir, hw::ssd_name(chunk_id), _pfx, chunk_id, strerror(errno));
+        } else if (!hbm_stored) {
+            int write_bytes = 0;
+            #if ONE_TIME_IO
+            write_bytes += write(fd, meta_data, 4096 + Pool_hd_t::chunk_max_nvecs *
+                                                    (stored_fields_nbytes + _pool->CSD));
             #else
-            lg_err("ftruncate %s%06lx failed, %s, ignored", _prefix, chunk_id, strerror(errno));
+            write_bytes += write(fd, meta_data, 12);
+            if (!_compact_vec_norm)
+                write_bytes += write(fd, src_chunk->score, sizeof(uint16_t) * Pool_hd_t::chunk_max_nvecs);
+            write_bytes += write(fd, src_chunk->norm, sizeof(int32_t) * Pool_hd_t::chunk_max_nvecs);
+            if (!_compact_vec_norm)
+                write_bytes += write(fd, src_chunk->u, sizeof(uint64_t) * Pool_hd_t::chunk_max_nvecs);
+            write_bytes += write(fd, src_chunk->vec, _pool->CSD * Pool_hd_t::chunk_max_nvecs);
             #endif
+            if (write_bytes < stored_fields_nbytes * Pool_hd_t::chunk_max_nvecs +
+                              _pool->CSD * Pool_hd_t::chunk_max_nvecs + (ONE_TIME_IO ? 4096 : 12)) {
+                lg_err("bytes write to chunk %lx less than expect, ignored", chunk_id);
+                if (_hbm_pool_tier && _pwc_hbm_writeback_enabled()) abort();
+            }
+            if (ftruncate(fd, write_bytes) == -1) {
+                if (_hbm_pool_tier && _pwc_hbm_writeback_enabled()) abort();
+                #if MULTI_SSD
+                lg_err("ftruncate %s/%s/%s%06lx failed, %s, ignored", _dir, hw::ssd_name(chunk_id), _pfx, chunk_id, strerror(errno));
+                #else
+                lg_err("ftruncate %s%06lx failed, %s, ignored", _prefix, chunk_id, strerror(errno));
+                #endif
+            }
+            if (_hbm_pool_tier && _pwc_hbm_writeback_enabled() &&
+                _force_disk_flush.load() && fsync(fd) != 0) abort();
+            if (close(fd) != 0 && _hbm_pool_tier && _pwc_hbm_writeback_enabled()) abort();
+            if (_flat_slot) __atomic_store_n(&_flat_slot[chunk_id], -1, __ATOMIC_RELEASE);
         }
-        if (_hbm_pool_tier && _pwc_hbm_writeback_enabled() &&
-            _force_disk_flush.load() && fsync(fd) != 0) abort();
-        if (close(fd) != 0 && _hbm_pool_tier && _pwc_hbm_writeback_enabled()) abort();
     }
 
     pthread_spin_lock(&_locks[chunk_id % pwc_locks]);
@@ -1828,8 +1959,15 @@ template <class logger_t> pwc_manager_tmpl<logger_t>::pwc_manager_tmpl(long load
 template <class logger_t> pwc_manager_tmpl<logger_t>::~pwc_manager_tmpl() {
     _syncing_pool.wait_work();
     _loading_pool.wait_work();
-    if (_hbm_pool_tier && _pwc_hbm_writeback_enabled()) flush();
+    if ((_hbm_pool_tier && _pwc_hbm_writeback_enabled()) || _spill_flat_fd >= 0) flush();
     __free_all();
+    if (_spill_flat_fd >= 0) {
+        close(_spill_flat_fd);
+        _spill_flat_fd = -1;
+        if (_spill_flat_path[0]) unlink(_spill_flat_path);
+    }
+    free(_flat_slot);
+    _flat_slot = nullptr;
     for (long i = 0; i < pwc_locks; i++) {
         pthread_spin_destroy(&this->_locks[i]);
     }
@@ -1953,6 +2091,26 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::set_pool(Pool_hd_t *po
                chunks * chunk_nbytes / 1073741824.0, chunks);
     }
     this->set_dirname("pool");
+    const char *flat_env = getenv("HD_PWC_SPILL_FLAT");
+    if (ONE_TIME_IO && flat_env && atoi(flat_env) != 0 && _spill_flat_fd < 0) {
+        snprintf(_spill_flat_path, sizeof(_spill_flat_path), ".pool/.spill_flat.bin");
+        _spill_flat_fd = open(_spill_flat_path, O_RDWR | O_CREAT | O_TRUNC | O_DIRECT, 0644);
+        if (_spill_flat_fd < 0) {
+            _spill_flat_fd = open(_spill_flat_path, O_RDWR | O_CREAT | O_TRUNC, 0644);
+        }
+        if (_spill_flat_fd >= 0) {
+            _flat_slot_bytes = ((4096ULL + (size_t)Pool_hd_t::chunk_max_nvecs *
+                                 (14ULL + (size_t)Pool_hd_t::host_vec_nbytes) + 4095ULL) / 4096ULL) * 4096ULL;
+            _flat_slot = (int32_t *)malloc((_ck_cache_id_mask + 1) * sizeof(int32_t));
+            if (!_flat_slot) abort();
+            memset(_flat_slot, 0xff, (_ck_cache_id_mask + 1) * sizeof(int32_t));
+            _flat_next_slot.store(0, std::memory_order_relaxed);
+            fprintf(stderr, "[pwc] flat spill backing file enabled: %s (slot=%zu B, pin_prefix=%d, interleave_target=%ld)\n",
+                    _spill_flat_path, _flat_slot_bytes, (int)_pin_prefix, _interleave_target);
+        } else {
+            perror("[Warning] failed to open flat spill file; falling back to per-chunk files");
+        }
+    }
     return 0;
 }
 
@@ -2169,6 +2327,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release_del(long chunk
         #endif
         remove(chunk_filename);
 
+        if (_flat_slot) __atomic_store_n(&_flat_slot[chunk_id], -1, __ATOMIC_RELEASE);
         pthread_spin_lock(&_locks[chunk_id % pwc_locks]);
         _chunk_status[chunk_id] = _ck_size_mask;
         pthread_spin_unlock(&_locks[chunk_id % pwc_locks]);
@@ -2200,6 +2359,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release_del(long chunk
         #endif
         remove(chunk_filename);
 
+        if (_flat_slot) __atomic_store_n(&_flat_slot[chunk_id], -1, __ATOMIC_RELEASE);
         pthread_spin_lock(&_locks[chunk_id % pwc_locks]);
         _chunk_status[chunk_id] = _ck_size_mask;
         pthread_spin_unlock(&_locks[chunk_id % pwc_locks]);
@@ -2214,7 +2374,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release_del(long chunk
 }
 
 template <class logger_t> void pwc_manager_tmpl<logger_t>::__drain_sync_queue() {
-    _draining_sync.store(true);
+    const bool prev_drain = _draining_sync.exchange(true);
     for (;;) {
         pthread_spin_lock(&_to_sync_chunks_lock);
         bool empty = _to_sync_chunks.empty();
@@ -2223,16 +2383,33 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__drain_sync_queue() 
         __signal_sync_done();
         usleep(2000);
     }
-    _draining_sync.store(false);
+    _draining_sync.store(prev_drain);
 }
 
 template <class logger_t> int pwc_manager_tmpl<logger_t>::flush() {
     // Caller must quiesce mutating workers. Persist resident dirty chunks,
-    // then page authoritative HBM copies through the same disk serializer.
+    // then page authoritative HBM and flat-spill copies through the same disk serializer.
+    const bool prev_drain = _draining_sync.exchange(true);
     const bool writeback = (_hbm_pool_tier && _pwc_hbm_writeback_enabled()) ||
         (getenv("HD_FAIL_ON_SPILL") && atoi(getenv("HD_FAIL_ON_SPILL")));
     if (writeback) _force_disk_flush.store(true);
     if (_lazy_sync) __drain_sync_queue();
+    if (_spill_flat_fd >= 0 && _flat_slot) {
+        long flat_flushed = 0;
+        for (long id = 0; id < _num_chunks; ++id) {
+            if (__atomic_load_n(&_flat_slot[id], __ATOMIC_ACQUIRE) < 0) continue;
+            chunk_t *chunk = fetch(id);
+            if (!chunk) abort();
+            release_sync(id);
+            if ((++flat_flushed & 2047L) == 0) __drain_sync_queue();
+        }
+        if (flat_flushed) {
+            __drain_sync_queue();
+            fprintf(stderr, "[pwc] flushed %ld flat-spill chunks to standard .pool files\n", flat_flushed);
+        }
+        if (ftruncate(_spill_flat_fd, 0) != 0) {}
+        _flat_next_slot.store(0, std::memory_order_relaxed);
+    }
     if (writeback) {
         for (long id = 0; id < _num_chunks; ++id) {
             if (!(_chunk_status[id] & _ck_hbm_dirty)) continue;
@@ -2243,6 +2420,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::flush() {
         __drain_sync_queue();
         _force_disk_flush.store(false);
     }
+    _draining_sync.store(prev_drain);
     return 0;
 }
 
