@@ -957,13 +957,40 @@ struct pwc_manager_tmpl {
         }
         return chunk_id >= P;
     }
-    // Flat pre-allocated spill backing file (HD_PWC_SPILL_FLAT=1) to avoid
-    // per-chunk XFS open()/ftruncate()/close() overhead during sieving.
+    static bool __eager_zone1_sync_env() {
+        const char *e = getenv("HD_PWC_EAGER_ZONE1_SYNC");
+        return e ? (atoi(e) != 0) : true;
+    }
+    bool _eager_zone1_sync = __eager_zone1_sync_env();
+    long _max_parallel_sync_chunks = pwc_max_parallel_sync_chunks;
+    // Flat pre-allocated spill backing file (HD_PWC_SPILL_FLAT=1 / HD_BWC_SPILL_FLAT=1)
+    // to avoid per-chunk XFS open()/ftruncate()/close() overhead during sieving.
     int _spill_flat_fd = -1;
     char _spill_flat_path[128] = {};
     size_t _flat_slot_bytes = 0;
     int32_t *_flat_slot = nullptr;
     std::atomic<int32_t> _flat_next_slot{0};
+    bool _flat_ephemeral = false;
+    pthread_spinlock_t _flat_slot_lock;
+    std::vector<int32_t> _flat_free_slots;
+    int32_t __alloc_flat_slot() {
+        pthread_spin_lock(&_flat_slot_lock);
+        if (!_flat_free_slots.empty()) {
+            int32_t s = _flat_free_slots.back();
+            _flat_free_slots.pop_back();
+            pthread_spin_unlock(&_flat_slot_lock);
+            return s;
+        }
+        pthread_spin_unlock(&_flat_slot_lock);
+        return _flat_next_slot.fetch_add(1, std::memory_order_relaxed);
+    }
+    void __free_flat_slot(int32_t slot) {
+        if (slot < 0) return;
+        pthread_spin_lock(&_flat_slot_lock);
+        _flat_free_slots.push_back(slot);
+        pthread_spin_unlock(&_flat_slot_lock);
+    }
+    void enable_flat_spill(const char *path, bool ephemeral);
     // Bucket chunks contain only exact int8 vectors and int32 norms.  Pool and
     // solution chunks retain score/u as well.
     bool _compact_vec_norm;
@@ -1427,7 +1454,7 @@ template <class logger_t> int32_t pwc_manager_tmpl<logger_t>::__fetch_cache_for(
                 // when Zone 1 actually recycles the slot.
                 if (in_spill_zone && (st & _ck_to_sync) &&
                     !(st & (_ck_loading | _ck_syncing | _ck_reading | _ck_writing)) &&
-                    _num_syncing_chunks.load() < pwc_max_parallel_sync_chunks) {
+                    _num_syncing_chunks.load() < _max_parallel_sync_chunks) {
                     pthread_spin_lock(&_locks[old_chunk_id % pwc_locks]);
                     chunk_status_t cur = _chunk_status_vol[old_chunk_id];
                     if ((cur & _ck_to_sync) &&
@@ -1730,10 +1757,10 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__sync_chunk(long chu
     // its disk safety copy; the subsequent clean eviction is cached in HBM.
     const bool hbm_stored = false;
     const bool use_flat_write = !hbm_stored && _spill_flat_fd >= 0 && _flat_slot &&
-                                !_draining_sync.load(std::memory_order_relaxed);
+                                (_flat_ephemeral || !_draining_sync.load(std::memory_order_relaxed));
     if (use_flat_write) {
         int32_t slot = __atomic_load_n(&_flat_slot[chunk_id], __ATOMIC_ACQUIRE);
-        if (slot < 0) slot = _flat_next_slot.fetch_add(1, std::memory_order_relaxed);
+        if (slot < 0) slot = __alloc_flat_slot();
         const size_t io_bytes = 4096ULL + (size_t)Pool_hd_t::chunk_max_nvecs *
                                           (size_t)(stored_fields_nbytes + _pool->CSD);
         const off_t base_off = (off_t)slot * (off_t)_flat_slot_bytes;
@@ -1785,7 +1812,10 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__sync_chunk(long chu
             if (_hbm_pool_tier && _pwc_hbm_writeback_enabled() &&
                 _force_disk_flush.load() && fsync(fd) != 0) abort();
             if (close(fd) != 0 && _hbm_pool_tier && _pwc_hbm_writeback_enabled()) abort();
-            if (_flat_slot) __atomic_store_n(&_flat_slot[chunk_id], -1, __ATOMIC_RELEASE);
+            if (_flat_slot) {
+                int32_t old_slot = __atomic_exchange_n(&_flat_slot[chunk_id], -1, __ATOMIC_ACQ_REL);
+                if (old_slot >= 0) __free_flat_slot(old_slot);
+            }
         }
     }
 
@@ -1842,7 +1872,7 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__signal_sync_done() 
     volatile chunk_status_t *_chunk_status_vol = reinterpret_cast<volatile chunk_status_t*>(_chunk_status);
 
     while (num_try < queue_size && 
-           _num_syncing_chunks.load() < pwc_max_parallel_sync_chunks) {
+           _num_syncing_chunks.load() < _max_parallel_sync_chunks) {
         pthread_spin_lock(&_to_sync_chunks_lock);
         if (_to_sync_chunks.empty()) {
             pthread_spin_unlock(&_to_sync_chunks_lock);
@@ -1931,6 +1961,7 @@ template <class logger_t> pwc_manager_tmpl<logger_t>::pwc_manager_tmpl(long load
     }
     pthread_spin_init(&this->_cached_chunks_lock, PTHREAD_PROCESS_SHARED);
     pthread_spin_init(&this->_to_sync_chunks_lock, PTHREAD_PROCESS_SHARED);
+    pthread_spin_init(&this->_flat_slot_lock, PTHREAD_PROCESS_SHARED);
 
     _compact_vec_norm = compact_vec_norm;
     _num_chunks = 0;
@@ -1959,7 +1990,7 @@ template <class logger_t> pwc_manager_tmpl<logger_t>::pwc_manager_tmpl(long load
 template <class logger_t> pwc_manager_tmpl<logger_t>::~pwc_manager_tmpl() {
     _syncing_pool.wait_work();
     _loading_pool.wait_work();
-    if ((_hbm_pool_tier && _pwc_hbm_writeback_enabled()) || _spill_flat_fd >= 0) flush();
+    if ((_hbm_pool_tier && _pwc_hbm_writeback_enabled()) || (_spill_flat_fd >= 0 && !_flat_ephemeral)) flush();
     __free_all();
     if (_spill_flat_fd >= 0) {
         close(_spill_flat_fd);
@@ -1973,6 +2004,7 @@ template <class logger_t> pwc_manager_tmpl<logger_t>::~pwc_manager_tmpl() {
     }
     pthread_spin_destroy(&this->_cached_chunks_lock);
     pthread_spin_destroy(&this->_to_sync_chunks_lock);
+    pthread_spin_destroy(&this->_flat_slot_lock);
 
     free(_cached_chunks);
     free(_chunk_status);
@@ -2070,6 +2102,33 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::set_dirname(const char
     return this->_set_prefix(dirname, prefix);
 }
 
+template <class logger_t> void pwc_manager_tmpl<logger_t>::enable_flat_spill(const char *path, bool ephemeral) {
+    if (!ONE_TIME_IO || _spill_flat_fd >= 0) return;
+    snprintf(_spill_flat_path, sizeof(_spill_flat_path), "%s", path);
+    _spill_flat_fd = open(_spill_flat_path, O_RDWR | O_CREAT | O_TRUNC | O_DIRECT, 0644);
+    if (_spill_flat_fd < 0) {
+        _spill_flat_fd = open(_spill_flat_path, O_RDWR | O_CREAT | O_TRUNC, 0644);
+    }
+    if (_spill_flat_fd >= 0) {
+        const size_t stored_fields_nbytes = _compact_vec_norm ? 4ULL : 14ULL;
+        _flat_slot_bytes = ((4096ULL + (size_t)Pool_hd_t::chunk_max_nvecs *
+                             (stored_fields_nbytes + (size_t)Pool_hd_t::host_vec_nbytes) + 4095ULL) / 4096ULL) * 4096ULL;
+        _flat_slot = (int32_t *)malloc((_ck_cache_id_mask + 1) * sizeof(int32_t));
+        if (!_flat_slot) abort();
+        memset(_flat_slot, 0xff, (_ck_cache_id_mask + 1) * sizeof(int32_t));
+        _flat_next_slot.store(0, std::memory_order_relaxed);
+        _flat_ephemeral = ephemeral;
+        pthread_spin_lock(&_flat_slot_lock);
+        _flat_free_slots.clear();
+        pthread_spin_unlock(&_flat_slot_lock);
+        fprintf(stderr, "[%s] flat spill backing file enabled: %s (slot=%zu B, ephemeral=%d, max_sync=%ld, eager_z1=%d, pin_prefix=%d, interleave_target=%ld)\n",
+                ephemeral ? "bwc" : "pwc", _spill_flat_path, _flat_slot_bytes, (int)ephemeral,
+                _max_parallel_sync_chunks, (int)_eager_zone1_sync, (int)_pin_prefix, _interleave_target);
+    } else {
+        perror("[Warning] failed to open flat spill file; falling back to per-chunk files");
+    }
+}
+
 template <class logger_t> int pwc_manager_tmpl<logger_t>::set_pool(Pool_hd_t *pool) {
     this->_pool = pool;
     this->_hbm_pool_tier = true;
@@ -2091,25 +2150,13 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::set_pool(Pool_hd_t *po
                chunks * chunk_nbytes / 1073741824.0, chunks);
     }
     this->set_dirname("pool");
+    if (const char *ms_env = getenv("HD_PWC_MAX_SYNC")) {
+        long ms = atol(ms_env);
+        if (ms >= 1 && ms <= 64) _max_parallel_sync_chunks = ms;
+    }
     const char *flat_env = getenv("HD_PWC_SPILL_FLAT");
     if (ONE_TIME_IO && flat_env && atoi(flat_env) != 0 && _spill_flat_fd < 0) {
-        snprintf(_spill_flat_path, sizeof(_spill_flat_path), ".pool/.spill_flat.bin");
-        _spill_flat_fd = open(_spill_flat_path, O_RDWR | O_CREAT | O_TRUNC | O_DIRECT, 0644);
-        if (_spill_flat_fd < 0) {
-            _spill_flat_fd = open(_spill_flat_path, O_RDWR | O_CREAT | O_TRUNC, 0644);
-        }
-        if (_spill_flat_fd >= 0) {
-            _flat_slot_bytes = ((4096ULL + (size_t)Pool_hd_t::chunk_max_nvecs *
-                                 (14ULL + (size_t)Pool_hd_t::host_vec_nbytes) + 4095ULL) / 4096ULL) * 4096ULL;
-            _flat_slot = (int32_t *)malloc((_ck_cache_id_mask + 1) * sizeof(int32_t));
-            if (!_flat_slot) abort();
-            memset(_flat_slot, 0xff, (_ck_cache_id_mask + 1) * sizeof(int32_t));
-            _flat_next_slot.store(0, std::memory_order_relaxed);
-            fprintf(stderr, "[pwc] flat spill backing file enabled: %s (slot=%zu B, pin_prefix=%d, interleave_target=%ld)\n",
-                    _spill_flat_path, _flat_slot_bytes, (int)_pin_prefix, _interleave_target);
-        } else {
-            perror("[Warning] failed to open flat spill file; falling back to per-chunk files");
-        }
+        enable_flat_spill(".pool/.spill_flat.bin", false);
     }
     return 0;
 }
@@ -2256,6 +2303,30 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release(long chunk_id)
 
 template <class logger_t> int pwc_manager_tmpl<logger_t>::release_sync(long chunk_id) {
     lg_init();
+    if (_lazy_sync && _eager_zone1_sync && _spill_flat_fd >= 0 &&
+        __pin_prefix_active() && __is_spill_chunk(chunk_id)) {
+        pthread_spin_lock(&_locks[chunk_id % pwc_locks]);
+        chunk_status_t st = _chunk_status[chunk_id];
+        st &= ~(_ck_writing | _ck_reading);
+        if (!(st & (_ck_loading | _ck_syncing)) &&
+            _num_syncing_chunks.load(std::memory_order_relaxed) < _max_parallel_sync_chunks) {
+            st &= ~_ck_to_sync;
+            st |= _ck_syncing;
+            _chunk_status[chunk_id] = st;
+            pthread_spin_unlock(&_locks[chunk_id % pwc_locks]);
+            _num_syncing_chunks++;
+            _syncing_pool.push([=]() { __sync_chunk(chunk_id); });
+            lg_exit();
+            return 0;
+        }
+        _chunk_status[chunk_id] = st | _ck_to_sync;
+        pthread_spin_unlock(&_locks[chunk_id % pwc_locks]);
+        pthread_spin_lock(&_to_sync_chunks_lock);
+        if (_queued_sync_chunks.insert(chunk_id).second) _to_sync_chunks.push(chunk_id);
+        pthread_spin_unlock(&_to_sync_chunks_lock);
+        lg_exit();
+        return 0;
+    }
     if (_chunk_status[chunk_id] & _ck_to_sync) {
         _chunk_status[chunk_id] &= ~(_ck_writing | _ck_reading);
         lg_exit();
@@ -2275,7 +2346,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release_sync(long chun
     }
 
     pthread_spin_lock(&_to_sync_chunks_lock);
-    if (_num_syncing_chunks.load() < pwc_max_parallel_sync_chunks) {
+    if (_num_syncing_chunks.load() < _max_parallel_sync_chunks) {
         chunk_status_t new_status = _chunk_status[chunk_id];
         new_status &= ~(_ck_writing | _ck_reading | _ck_to_sync);
         new_status |= _ck_syncing;
@@ -2319,15 +2390,20 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release_del(long chunk
             _cached_chunks[_chunk_status[chunk_id] & _ck_cache_id_mask].id = -1;
             pthread_spin_unlock(&_cached_chunks_lock);
         }
-        char chunk_filename[256];
-        #if MULTI_SSD
-        snprintf(chunk_filename, sizeof(chunk_filename), "%s/%s/%s%06lx", _dir, hw::ssd_name(chunk_id), _pfx, chunk_id);
-        #else
-        snprintf(chunk_filename, sizeof(chunk_filename), "%s%06lx", _prefix, chunk_id);
-        #endif
-        remove(chunk_filename);
+        if (!(_flat_ephemeral && _spill_flat_fd >= 0)) {
+            char chunk_filename[256];
+            #if MULTI_SSD
+            snprintf(chunk_filename, sizeof(chunk_filename), "%s/%s/%s%06lx", _dir, hw::ssd_name(chunk_id), _pfx, chunk_id);
+            #else
+            snprintf(chunk_filename, sizeof(chunk_filename), "%s%06lx", _prefix, chunk_id);
+            #endif
+            remove(chunk_filename);
+        }
 
-        if (_flat_slot) __atomic_store_n(&_flat_slot[chunk_id], -1, __ATOMIC_RELEASE);
+        if (_flat_slot) {
+            int32_t old_slot = __atomic_exchange_n(&_flat_slot[chunk_id], -1, __ATOMIC_ACQ_REL);
+            if (old_slot >= 0) __free_flat_slot(old_slot);
+        }
         pthread_spin_lock(&_locks[chunk_id % pwc_locks]);
         _chunk_status[chunk_id] = _ck_size_mask;
         pthread_spin_unlock(&_locks[chunk_id % pwc_locks]);
@@ -2351,15 +2427,20 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release_del(long chunk
             _cached_chunks[_chunk_status[chunk_id] & _ck_cache_id_mask].id = -1;
             pthread_spin_unlock(&_cached_chunks_lock);
         }
-        char chunk_filename[256];
-        #if MULTI_SSD
-        snprintf(chunk_filename, sizeof(chunk_filename), "%s/%s/%s%06lx", _dir, hw::ssd_name(chunk_id), _pfx, chunk_id);
-        #else
-        snprintf(chunk_filename, sizeof(chunk_filename), "%s%06lx", _prefix, chunk_id);
-        #endif
-        remove(chunk_filename);
+        if (!(_flat_ephemeral && _spill_flat_fd >= 0)) {
+            char chunk_filename[256];
+            #if MULTI_SSD
+            snprintf(chunk_filename, sizeof(chunk_filename), "%s/%s/%s%06lx", _dir, hw::ssd_name(chunk_id), _pfx, chunk_id);
+            #else
+            snprintf(chunk_filename, sizeof(chunk_filename), "%s%06lx", _prefix, chunk_id);
+            #endif
+            remove(chunk_filename);
+        }
 
-        if (_flat_slot) __atomic_store_n(&_flat_slot[chunk_id], -1, __ATOMIC_RELEASE);
+        if (_flat_slot) {
+            int32_t old_slot = __atomic_exchange_n(&_flat_slot[chunk_id], -1, __ATOMIC_ACQ_REL);
+            if (old_slot >= 0) __free_flat_slot(old_slot);
+        }
         pthread_spin_lock(&_locks[chunk_id % pwc_locks]);
         _chunk_status[chunk_id] = _ck_size_mask;
         pthread_spin_unlock(&_locks[chunk_id % pwc_locks]);
@@ -2394,7 +2475,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::flush() {
         (getenv("HD_FAIL_ON_SPILL") && atoi(getenv("HD_FAIL_ON_SPILL")));
     if (writeback) _force_disk_flush.store(true);
     if (_lazy_sync) __drain_sync_queue();
-    if (_spill_flat_fd >= 0 && _flat_slot) {
+    if (_spill_flat_fd >= 0 && _flat_slot && !_flat_ephemeral) {
         long flat_flushed = 0;
         for (long id = 0; id < _num_chunks; ++id) {
             if (__atomic_load_n(&_flat_slot[id], __ATOMIC_ACQUIRE) < 0) continue;

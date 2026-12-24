@@ -99,13 +99,20 @@ static long __swc_runtime_max_cached_chunks(Pool_hd_t *p) {
 
 template <class logger_t> bwc_manager_tmpl<logger_t>::bwc_manager_tmpl(
                           Pool_hd_t *p, bool compact_vec_norm) : 
-                          pwc_manager_tmpl<logger_t>(bwc_default_loading_threads,
-                                                     bwc_default_syncing_threads,
-                                                     runtime_bwc_max_cached_chunks(
-                                                         bwc_default_max_cached_chunks,
-                                                         BWC_HOST_VEC_SLOT_NBYTES,
-                                                         ONE_TIME_IO != 0),
-                                                     compact_vec_norm) {
+                          pwc_manager_tmpl<logger_t>(
+                              (getenv("HD_BWC_IO_THREADS") && atoi(getenv("HD_BWC_IO_THREADS")) > 0)
+                                  ? atoi(getenv("HD_BWC_IO_THREADS")) : bwc_default_loading_threads,
+                              (getenv("HD_BWC_IO_THREADS") && atoi(getenv("HD_BWC_IO_THREADS")) > 0)
+                                  ? atoi(getenv("HD_BWC_IO_THREADS")) : bwc_default_syncing_threads,
+                              runtime_bwc_max_cached_chunks(
+                                  bwc_default_max_cached_chunks,
+                                  BWC_HOST_VEC_SLOT_NBYTES,
+                                  ONE_TIME_IO != 0),
+                              compact_vec_norm) {
+    if (const char *ms_env = getenv("HD_BWC_MAX_SYNC")) {
+        long ms = atol(ms_env);
+        if (ms >= 1 && ms <= 64) this->_max_parallel_sync_chunks = ms;
+    }
     // Host fallback buckets have an independent persistence policy. A small
     // BWC must be able to recycle completed writes before a batch finishes;
     // this does not change primary-pool or GPU-native HBM caching.
@@ -118,8 +125,9 @@ template <class logger_t> bwc_manager_tmpl<logger_t>::bwc_manager_tmpl(
     else
         this->_lazy_sync = true;
 #endif
-    fprintf(stdout, "[BWC] lazy_sync=%d host_cache_chunks=%ld\n",
-            this->_lazy_sync ? 1 : 0, this->_max_cached_chunks);
+    fprintf(stdout, "[BWC] lazy_sync=%d host_cache_chunks=%ld io_threads=%ld max_sync=%ld\n",
+            this->_lazy_sync ? 1 : 0, this->_max_cached_chunks,
+            this->_loading_threads, this->_max_parallel_sync_chunks);
     fflush(stdout);
     _num_buckets = 0;
     _num_deleted_buckets = 0;
@@ -137,6 +145,9 @@ template <class logger_t> bwc_manager_tmpl<logger_t>::bwc_manager_tmpl(
     
     this->_pool = p;
     this->set_dirname("bucket");
+    if (const char *flat_env = getenv("HD_BWC_SPILL_FLAT")) {
+        if (atoi(flat_env) != 0) this->enable_flat_spill(".bucket/.spill_flat.bin", true);
+    }
 
     lg_info("manager initialized, (%d, %d) threads for I/O, #caching = %d", 
             _loading_threads, _syncing_threads, _max_cached_chunks);

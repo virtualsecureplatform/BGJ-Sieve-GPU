@@ -2192,7 +2192,7 @@ buc_iterator_t::buc_iterator_t(Bucketer_t *bucketer) {
     const char *pfch_env = getenv("HD_PWC_PFCH_AHEAD");
     if (pfch_env && atoi(pfch_env) > 0) {
         pfch_ahead = atoi(pfch_env);
-        if (pfch_ahead > 256) pfch_ahead = 256;
+        if (pfch_ahead > 512) pfch_ahead = 512;
     }
     lg_dbg("buc_iterator_t: pfch_ahead = %d", pfch_ahead);
     num_working_sol = 0;
