@@ -853,6 +853,7 @@ struct pwc_manager_tmpl {
 
     /// @brief write out all lazily-deferred dirty chunks (no-op unless HD_LAZY_SYNC)
     int flush();
+    bool is_spill_chunk(long chunk_id) const { return __is_spill_chunk(chunk_id); }
 
     #if ENABLE_PROFILING
     logger_t *logger;

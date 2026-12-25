@@ -2713,7 +2713,7 @@ int Bucketer_t::run() {
         }
 
         buc_iter->reset();
-        if (_measure_stale) _cur_batch++;
+        _cur_batch++;
 
         for (int tid = 0; tid < _num_threads; tid++) {
             _buc_pool[tid]->push([this, tid, replace_th, batch0] { _batch(tid, replace_th, batch0); });
@@ -3082,9 +3082,14 @@ int Bucketer_t::_batch(int tid, int replace_th, int batch0, bool final_cleanup,
             }
 
             if (src) {
+                static const int zone1_insert_every = []() {
+                    const char *e = getenv("HD_ZONE1_INSERT_EVERY");
+                    int v = e ? atoi(e) : 1;
+                    return v > 1 ? v : 1;
+                }();
                 int to_move = src->size < dst_size_limit - dst->size ?
                               src->size : dst_size_limit - dst->size;
-                if (to_move >= 0) {
+                if (to_move > 0) {
                     memcpy(dst->u + dst->size, src->u + src->size - to_move, sizeof(uint64_t) * to_move);
                     memcpy(dst->norm + dst->size, src->norm + src->size - to_move, sizeof(int32_t) * to_move);
                     memcpy(dst->score + dst->size, src->score + src->size - to_move, sizeof(uint16_t) * to_move);
@@ -3100,45 +3105,54 @@ int Bucketer_t::_batch(int tid, int replace_th, int batch0, bool final_cleanup,
                     #endif
                 }
 
-                int src_old_size = src->size;
+                const bool skip_zone1_replace = batch0 && (zone1_insert_every > 1) &&
+                    ((_cur_batch % zone1_insert_every) != 0) &&
+                    dst->size >= dst_size_limit && _pwc->is_spill_chunk(dst->id);
+                if (skip_zone1_replace) {
+                    dst_pos = dst_size_limit;
+                } else {
+                    int src_old_size = src->size;
+                    bool dst_replaced = false;
 
-                while (src->size) {
-                    while (dst_pos < dst_size_limit && dst->score[dst_pos] < replace_th) dst_pos++;
-                    if (dst_pos >= dst_size_limit) break;
-                    if (src->score[src->size - 1] >= dst->score[dst_pos]) { 
-                        #if ENABLE_PROFILING
-                        wasted++;
-                        #endif
-                        to_remove_uid[num_to_remove_uid++] = src->u[--src->size];
-                        if (dst->score[dst_pos] < goal_score) dst_pos++;
-                        continue;
-                    }
-                    #if ENABLE_PROFILING
-                    replaced++;
-                    old_score_sum += dst->score[dst_pos];
-                    new_score_sum += src->score[src->size - 1];
-                    #endif
-                    if (_measure_stale) {
-                        long gs = (long)dst->id * Pool_hd_t::chunk_max_nvecs + dst_pos;
-                        if (gs >= 0 && gs < _stale_slot_capacity) {
-                            _stale_ow_t[tid]++;
-                            if (_stale_slot_batch[gs] == (uint8_t)(_cur_batch - 1)) _stale_hits_t[tid]++;
+                    while (src->size) {
+                        while (dst_pos < dst_size_limit && dst->score[dst_pos] < replace_th) dst_pos++;
+                        if (dst_pos >= dst_size_limit) break;
+                        if (src->score[src->size - 1] >= dst->score[dst_pos]) { 
+                            #if ENABLE_PROFILING
+                            wasted++;
+                            #endif
+                            to_remove_uid[num_to_remove_uid++] = src->u[--src->size];
+                            if (dst->score[dst_pos] < goal_score) dst_pos++;
+                            continue;
                         }
+                        #if ENABLE_PROFILING
+                        replaced++;
+                        old_score_sum += dst->score[dst_pos];
+                        new_score_sum += src->score[src->size - 1];
+                        #endif
+                        if (_measure_stale) {
+                            long gs = (long)dst->id * Pool_hd_t::chunk_max_nvecs + dst_pos;
+                            if (gs >= 0 && gs < _stale_slot_capacity) {
+                                _stale_ow_t[tid]++;
+                                if (_stale_slot_batch[gs] == (uint8_t)(_cur_batch - 1)) _stale_hits_t[tid]++;
+                            }
+                        }
+                        to_remove_uid[num_to_remove_uid++] = dst->u[dst_pos];
+                        local_score_stat[dst->score[dst_pos]]--;
+                        local_score_stat[src->score[--src->size]]++;
+                        dst->u[dst_pos] = src->u[src->size];
+                        dst->norm[dst_pos] = src->norm[src->size];
+                        dst->score[dst_pos] = src->score[src->size];
+                        memcpy(dst->vec + CSD * dst_pos, src->vec + CSD * src->size, CSD);
+                        dst_replaced = true;
+                        dst_pos++;
                     }
-                    to_remove_uid[num_to_remove_uid++] = dst->u[dst_pos];
-                    local_score_stat[dst->score[dst_pos]]--;
-                    local_score_stat[src->score[--src->size]]++;
-                    dst->u[dst_pos] = src->u[src->size];
-                    dst->norm[dst_pos] = src->norm[src->size];
-                    dst->score[dst_pos] = src->score[src->size];
-                    memcpy(dst->vec + CSD * dst_pos, src->vec + CSD * src->size, CSD);
-                    dst_pos++;
-                }
 
-                if (src->size < src_old_size) {
-                    memset(src->norm + src->size, 0, sizeof(int32_t) * (src_old_size - src->size));
-                    memset(src->score + src->size, 0, sizeof(uint16_t) * (src_old_size - src->size));
-                    chunk_modified[task_chunks] |= 2;
+                    if (src->size < src_old_size) {
+                        memset(src->norm + src->size, 0, sizeof(int32_t) * (src_old_size - src->size));
+                        memset(src->score + src->size, 0, sizeof(uint16_t) * (src_old_size - src->size));
+                        if (dst_replaced) chunk_modified[task_chunks] |= 2;
+                    }
                 }
             }
             
