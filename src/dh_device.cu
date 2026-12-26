@@ -766,7 +766,14 @@ dhb_buffer_t::~dhb_buffer_t() {
 int dhb_buffer_t::device_init(int tid) {
     int device_ptr = hw::gpu_ptr(tid, num_threads);
     CHECK_CUDA_ERR(cudaSetDevice(hw::gpu_id_list[device_ptr]));
-    CHECK_CUDA_ERR(cudaStreamCreate(&streams[tid]));
+    const char *prio_env = getenv("HD_BUC_HIGH_PRIORITY");
+    if (!prio_env || atoi(prio_env) != 0) {
+        int least_prio = 0, greatest_prio = 0;
+        CHECK_CUDA_ERR(cudaDeviceGetStreamPriorityRange(&least_prio, &greatest_prio));
+        CHECK_CUDA_ERR(cudaStreamCreateWithPriority(&streams[tid], cudaStreamDefault, greatest_prio));
+    } else {
+        CHECK_CUDA_ERR(cudaStreamCreate(&streams[tid]));
+    }
 
     #if ENABLE_PROFILING
     for (int i = 0; i < traits::taskChunks; i++) {

@@ -1428,9 +1428,22 @@ int buc_buffer_holder_t::device_init(int tid) {
     if (tid == 0 || hw::gpu_ptr(tid - 1, num_threads) != device_ptr)
         CHECK_CUDA_ERR(cudaMalloc(&d_center16[device_ptr], max_batch0 * CSD16 * sizeof(int8_t)));
 
+    int buc_stream_prio = 0;
+    const char *prio_env = getenv("HD_BUC_HIGH_PRIORITY");
+    const bool use_high_prio = (!prio_env || atoi(prio_env) != 0);
+    if (use_high_prio) {
+        int least_prio = 0, greatest_prio = 0;
+        CHECK_CUDA_ERR(cudaDeviceGetStreamPriorityRange(&least_prio, &greatest_prio));
+        buc_stream_prio = greatest_prio;
+    }
+
     for (int slot = 0; slot < num_slots; slot++) {
         const int sidx = tid * num_slots + slot;
-        CHECK_CUDA_ERR(cudaStreamCreate(&streams[sidx]));
+        if (use_high_prio) {
+            CHECK_CUDA_ERR(cudaStreamCreateWithPriority(&streams[sidx], cudaStreamDefault, buc_stream_prio));
+        } else {
+            CHECK_CUDA_ERR(cudaStreamCreate(&streams[sidx]));
+        }
         #if ENABLE_PROFILING
         for (int i = 0; i < traits::taskChunks; i++) {
             CHECK_CUDA_ERR(cudaEventCreate(&logger->h2d_start[sidx][i]));
