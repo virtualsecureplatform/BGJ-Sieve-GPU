@@ -54,7 +54,11 @@ struct pdev_traits_t {
     
     static constexpr unsigned int blockWarps    = 8;
     static constexpr unsigned int blockThreads  = 256;
+#if HD_A100X2_1TB_CACHE_PROFILE
+    static constexpr unsigned int kernelBlocks  = 108;
+#else
     static constexpr unsigned int kernelBlocks  = 128;
+#endif
     static constexpr unsigned int taskChunks    = 8;
     static constexpr unsigned int taskVecs      = taskChunks * Pool_hd_t::chunk_max_nvecs;
     static constexpr unsigned int scoreBias     = taskVecs * (vec_nbytes);

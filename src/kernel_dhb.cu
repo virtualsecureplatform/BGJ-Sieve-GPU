@@ -61,6 +61,7 @@ __global__ void dh_buc_kernel(uint32_t *__restrict__ out, int out_max_size, floa
 
     const int dhalf = data->dhalf;
     const int dshift = data->dshift;
+    const int ESD = data->ESD;
 
     const int blockTypes = batch / unit;
     const int blockType  = blockIdx.x % blockTypes;
@@ -168,24 +169,23 @@ __global__ void dh_buc_kernel(uint32_t *__restrict__ out, int out_max_size, floa
                 h1[i] = h1[i] + t_center[i];    /// opposite direction
             }
 
+            float n0 = 0.0f, n1 = 0.0f;
             int bias = 0;
             #pragma unroll
             for (int l = ESD8 - 1; l >= 0; l--) {
-                float c0 = roundf(h0[l] * dh_inorm[l]);
-                float c1 = roundf(h1[l] * dh_inorm[l]);
-                #pragma unroll
-                for (int j = 0; j <= l; j++) {
-                    h0[j] -= c0 * dh_head[bias + j];
-                    h1[j] -= c1 * dh_head[bias + j];
+                if (l < ESD) {
+                    float c0 = roundf(h0[l] * dh_inorm[l]);
+                    float c1 = roundf(h1[l] * dh_inorm[l]);
+                    #pragma unroll
+                    for (int j = 0; j <= l; j++) {
+                        h0[j] -= c0 * dh_head[bias + j];
+                        h1[j] -= c1 * dh_head[bias + j];
+                    }
+                    n0 += h0[l] * h0[l];
+                    n1 += h1[l] * h1[l];
+                    if ((l & 3) == 0 && l > 0 && __all_sync(0xffffffff, n0 >= radius && n1 >= radius)) break;
                 }
                 bias += l + 1;
-            }
-
-            float n0 = 0.0f, n1 = 0.0f;
-
-            for (int i = 0; i < ESD8; i++) {
-                n0 += h0[i] * h0[i];
-                n1 += h1[i] * h1[i];
             }
 
             if (n0 < radius && t_sbuc_num < sbucSize) {

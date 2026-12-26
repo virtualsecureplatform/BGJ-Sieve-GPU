@@ -336,6 +336,7 @@ int dhb_buffer_t::center_sampling(float *dst, Pool_hd_t *p, int num, int ESD8) {
 int dhb_buffer_t::dh_data_prepare(dh_data_t *dst, Pool_hd_t *p, int CSD16, int ESD8) {
     dst->dhalf = p->_dhalf;
     dst->dshift = p->_dshift;
+    dst->ESD = p->ESD;
 
     // b_dual
     int8_t *ip = dst->b_dual;
@@ -390,7 +391,11 @@ int dhr_buffer_t::v_dual_sampling(float *dst, Pool_hd_t *p, int num, int ESD8) {
     std::mt19937 gen(rd());
     std::uniform_int_distribution<int> dis(0, RAND_MAX);
     constexpr int expect_num_short_vec = 2000;
-    constexpr int max_iter = 1000;
+    long max_iter = 8000;
+    if (const char *env = getenv("HD_DH_VDUAL_ITERS")) {
+        long v = atol(env);
+        if (v >= 100 && v <= 200000) max_iter = v;
+    }
 
     const int ESD = p->ESD;
 
@@ -563,6 +568,9 @@ int dhr_buffer_t::v_dual_sampling(float *dst, Pool_hd_t *p, int num, int ESD8) {
     for (long i = 0; i < num; i++) sum_dp += dp_sum[i];
     for (long i = 0; i < num; i++) sum_norm += dp_table[i][i];
     
+    const double init_cond = cond;
+    const double init_norm = sum_norm;
+    long accepted = 0;
     while (iter < max_iter) {
         long dst_ind;
         long count = 0;
@@ -616,9 +624,8 @@ int dhr_buffer_t::v_dual_sampling(float *dst, Pool_hd_t *p, int num, int ESD8) {
 
         long old_dst = select_ind[dst_ind];
         copy_avx2(D[dst_ind], sv_ptrs[src], ESD);
-        float new_cond = 0.0;
-        for (long i = 0; i < num; i++) new_cond += dp_table[i][i];
-        new_cond /= _compute_detn(D, Dt, num, ESD);
+        float new_detn = _compute_detn(D, Dt, num, ESD);
+        float new_cond = new_detn > 0.0f ? (new_norm / new_detn) : 0x1p30f;
         if (new_cond < cond) {
             select_ind[dst_ind] = src;
             for (long i = 0; i < num; i++) {
@@ -627,7 +634,9 @@ int dhr_buffer_t::v_dual_sampling(float *dst, Pool_hd_t *p, int num, int ESD8) {
             dp_sum[dst_ind] = 0.0;
             for (long i = 0; i < num; i++) dp_sum[dst_ind] += new_dp[i] * new_dp[i];
             sum_dp = new_sum;
+            sum_norm = new_norm;
             cond = new_cond;
+            accepted++;
             for (long i = 0; i < num; i++) {
                 dp_table[dst_ind][i] = new_dp[i];
                 dp_table[i][dst_ind] = new_dp[i];
@@ -636,6 +645,9 @@ int dhr_buffer_t::v_dual_sampling(float *dst, Pool_hd_t *p, int num, int ESD8) {
             copy_avx2(D[dst_ind], sv_ptrs[old_dst], ESD);
         }
     }
+    fprintf(stderr, "[dh-vdual] ESD=%d num=%d sv=%d iters=%ld accepted=%ld cond=%.4f->%.4f avg_norm=%.6f->%.6f\n",
+            ESD, num, sv_num, iter, accepted, init_cond, cond, init_norm / num, sum_norm / num);
+    fflush(stderr);
 
     for (long i = 0; i < num; i++) {
         for (long j = 0; j < ESD8; j++) dst[i * (ESD8 + 1) + j] = D[i][j];
@@ -667,7 +679,7 @@ dhb_buffer_t::dhb_buffer_t(dh_bucketer_t *bucketer) {
     this->ESD           = bucketer->_pool->ESD;
     this->ESD8          = (ESD + 7) / 8 * 8 < 32 ? 32 : (ESD + 7) / 8 * 8;
     this->max_batch     = bucketer->_max_batch;
-    this->out_max_size  = DH_BSIZE_RATIO / sqrt(bucketer->_pool->pwc_manager->num_vec()) * traits::taskVecs;
+    this->out_max_size  = traits::dh_bsize_ratio(ESD) / sqrt(bucketer->_pool->pwc_manager->num_vec()) * traits::taskVecs;
     out_max_size        = (out_max_size + 511) / 512 * 512;
     if (out_max_size > traits::taskVecs) out_max_size = traits::taskVecs;
     this->radius        = bucketer->_pool->basis->gh(bucketer->_pool->index_l - ESD, bucketer->_pool->index_l) * 
@@ -952,9 +964,10 @@ dhr_buffer_t::dhr_buffer_t(dh_reducer_t *reducer, double target_length) {
     this->ESD8 = (ESD + 7) / 8 * 8 < 32 ? 32 : (ESD + 7) / 8 * 8;
     this->th = traits::dh_threshold(CSD, ESD);
     double pool_size = reducer->_pool->pwc_manager->num_vec();
-    double beta = pow((DH_BSIZE_RATIO / sqrt(3.2 * pow(4./3., CSD * .5))), 1.0 / ESD);
+    const double bsize_ratio = traits::dh_bsize_ratio(ESD);
+    double beta = pow((bsize_ratio / sqrt(3.2 * pow(4./3., CSD * .5))), 1.0 / ESD);
     if (beta > 0.95) beta = 0.95;
-    this->buc_max_size = DH_BSIZE_RATIO * sqrt(pool_size) * 
+    this->buc_max_size = bsize_ratio * sqrt(pool_size) * 
             (6.9367057575991202 - 0.0254642974101921 * ESD - 6.1327667887667809 * beta) * 1.1;
     if (this->buc_max_size > pool_size) this->buc_max_size = pool_size;
     this->buc_max_size = (buc_max_size + 511L) / 512L * 512L;
@@ -1622,12 +1635,18 @@ int dh_bucketer_t::set_num_buc_slimit(long num_buc_slimit) {
 int dh_bucketer_t::auto_bgj_params_set() {
     int ESD = _pool->ESD;
     double pool_size = _pool->pwc_manager->num_vec();
-    const double nominal_buc_size = DH_BSIZE_RATIO * sqrt(pool_size);
+    const double bsize_ratio = traits::dh_bsize_ratio(ESD);
+    const double nominal_buc_size = bsize_ratio * sqrt(pool_size);
+    double bwc_ssd_slimit = (double)BWC_SSD_SLIMIT;
+    if (const char *bwc_ssd_env = getenv("HD_BWC_SSD_GB")) {
+        double gb = atof(bwc_ssd_env);
+        if (gb >= 16.0) bwc_ssd_slimit = gb * (double)(1ULL << 30);
+    }
     // The GPU bucketing kernel needs at least one complete 256-bucket batch.
-    // At large pool sizes the nominal bucket size makes the 32 GiB disk cap
+    // At large pool sizes the nominal bucket size makes the disk cap
     // admit fewer than 256 buckets.  Reduce the radius instead of rounding
     // the batch down to zero; reserve 20% for bucket-size variation.
-    const double budgeted_buc_size = (double)BWC_SSD_SLIMIT /
+    const double budgeted_buc_size = bwc_ssd_slimit /
         (DH_MIN_BATCH * 190.0 * 1.20);
     const double expect_buc_size = nominal_buc_size < budgeted_buc_size ?
         nominal_buc_size : budgeted_buc_size;
@@ -1635,7 +1654,7 @@ int dh_bucketer_t::auto_bgj_params_set() {
     this->_beta = pow(expect_buc_ratio, 1.0 / _pool->ESD);
     if (this->_beta > 0.95) this->_beta = 0.95;
     
-    if (!this->_num_buc_slimit) this->_num_buc_slimit = (double)BWC_SSD_SLIMIT / (expect_buc_size * 190.0);
+    if (!this->_num_buc_slimit) this->_num_buc_slimit = bwc_ssd_slimit / (expect_buc_size * 190.0);
     if (this->_num_buc_slimit > BWC_MAX_BUCKETS) this->_num_buc_slimit = BWC_MAX_BUCKETS;
     if (_num_buc_slimit > bwc_manager_t::bwc_max_buckets - DHR_DEFAULT_NUM_THREADS) 
         _num_buc_slimit = bwc_manager_t::bwc_max_buckets - DHR_DEFAULT_NUM_THREADS;
@@ -1665,15 +1684,15 @@ int dh_bucketer_t::auto_bgj_params_set() {
         return -1;
     }
 
-    fprintf(stderr, "[dh-config] pool_vec=%.0f bucket_target=%.0f nominal=%.0f beta=%.6f slots=%ld batch=[%ld,%ld]\n",
+    fprintf(stderr, "[dh-config] pool_vec=%.0f bucket_target=%.0f nominal=%.0f beta=%.6f slots=%ld batch=[%ld,%ld] bsize_ratio=%.1f ssd_gb=%.0f\n",
             pool_size, expect_buc_size, nominal_buc_size, _beta,
-            _num_buc_slimit, _min_batch, _max_batch);
+            _num_buc_slimit, _min_batch, _max_batch, bsize_ratio, bwc_ssd_slimit / (double)(1ULL << 30));
     fflush(stderr);
 
     if (!this->_num_threads) this->set_num_threads(traits::buc_num_threads(_pool->CSD));
 
     lg_dbg("#thread %ld, beta %.3f, batch in [%ld, %ld], #buc <= %d(%.2f TB, %.2f GB)", 
-            _num_threads, _beta, _min_batch, _max_batch, _num_buc_slimit, BWC_SSD_SLIMIT / 1e12, BWC_SSD_SLIMIT / 1e9 / _num_buc_slimit);
+            _num_threads, _beta, _min_batch, _max_batch, _num_buc_slimit, bwc_ssd_slimit / 1e12, bwc_ssd_slimit / 1e9 / _num_buc_slimit);
 
     return 0;
 }
@@ -1801,8 +1820,10 @@ int dh_bucketer_t::run(double max_time) {
                     _buc_buf->run(tid);
 
                     int32_t working_chunk_size[taskChunks] = {};
+                    bool all_full_chunks = (task_chunks > 0);
                     for (int i = 0; i < task_chunks; i++) {
                         working_chunk_size[i] = working_chunk[i] ? working_chunk[i]->size : 0;
+                        if (working_chunk_size[i] != chunk_max_nvecs) all_full_chunks = false;
                         task_vecs += working_chunk_size[i];
                     }
 
@@ -1813,30 +1834,48 @@ int dh_bucketer_t::run(double max_time) {
                         int to_add, *entry;
                         _buc_buf->out(tid, i, &to_add, &entry);
                         while (to_add > 0) {
-                            chunk_t *_dst = _bwc->fetch_for_write(buc_id[i]);
-                            if (!_dst) lg_err("tid = %d, bucket %d(%d-th this batch) fetch_for_write failed, "
-                                            "%d entries ignored", tid, buc_id[i], i, to_add);
-                            int to_move = to_add < chunk_max_nvecs - _dst->size ? to_add : chunk_max_nvecs - _dst->size;
-                            for (int j = 0; j < to_move; j++) {
-                                int pos = entry[to_add - 1 - j] >> 1;
-                                int sign = entry[to_add - 1 - j] & 1;
-                                if (pos >= task_vecs) lg_err("tid = %d, entry[%d] = %d of %d-th bucket out of range (%d)",
-                                                            tid, to_add - 1 - j, entry[to_add - 1 - j], i, task_vecs);
-                                int working_chunk_id = 0;
-                                /// @todo may be copy every thing to a large array could be better?
-                                while (pos >= working_chunk_size[working_chunk_id]) {
-                                    pos -= working_chunk_size[working_chunk_id];
-                                    working_chunk_id++;
+                            int dst_base = 0, to_move = 0;
+                            chunk_t *_dst = _bwc->reserve_write_slice(buc_id[i], to_add, &dst_base, &to_move);
+                            if (!_dst) {
+                                lg_err("tid = %d, bucket %d(%d-th this batch) reserve_write_slice failed, "
+                                       "%d entries ignored", tid, buc_id[i], i, to_add);
+                                break;
+                            }
+                            if (all_full_chunks) {
+                                for (int j = 0; j < to_move; j++) {
+                                    const uint32_t enc = (uint32_t)entry[to_add - 1 - j];
+                                    const int flat_pos = (int)(enc >> 1);
+                                    const int sign = (int)(enc & 1);
+                                    const int working_chunk_id = flat_pos >> 13;
+                                    const int pos = flat_pos & 8191;
+                                    chunk_t *_src = working_chunk[working_chunk_id];
+                                    _dst->u[dst_base + j] = sign ? -_src->u[pos] : _src->u[pos];
+                                    _dst->score[dst_base + j] = _src->score[pos];
+                                    _dst->norm[dst_base + j] = _src->norm[pos];
+                                    traits::sign_copy_epi8(_dst->vec + (size_t)CSD * (dst_base + j),
+                                                           _src->vec + (size_t)CSD * pos, CSD, sign);
                                 }
-                                chunk_t *_src = working_chunk[working_chunk_id];
-                                _dst->u[_dst->size + j] = sign ? -_src->u[pos] : _src->u[pos];
-                                _dst->score[_dst->size + j] = _src->score[pos];
-                                _dst->norm[_dst->size + j] = _src->norm[pos];
-                                traits::sign_copy_epi8(_dst->vec + CSD * (_dst->size + j), _src->vec + CSD * pos, CSD, sign);
+                            } else {
+                                for (int j = 0; j < to_move; j++) {
+                                    int pos = entry[to_add - 1 - j] >> 1;
+                                    int sign = entry[to_add - 1 - j] & 1;
+                                    if (pos >= task_vecs) lg_err("tid = %d, entry[%d] = %d of %d-th bucket out of range (%d)",
+                                                                tid, to_add - 1 - j, entry[to_add - 1 - j], i, task_vecs);
+                                    int working_chunk_id = 0;
+                                    while (pos >= working_chunk_size[working_chunk_id]) {
+                                        pos -= working_chunk_size[working_chunk_id];
+                                        working_chunk_id++;
+                                    }
+                                    chunk_t *_src = working_chunk[working_chunk_id];
+                                    _dst->u[dst_base + j] = sign ? -_src->u[pos] : _src->u[pos];
+                                    _dst->score[dst_base + j] = _src->score[pos];
+                                    _dst->norm[dst_base + j] = _src->norm[pos];
+                                    traits::sign_copy_epi8(_dst->vec + (size_t)CSD * (dst_base + j),
+                                                           _src->vec + (size_t)CSD * pos, CSD, sign);
+                                }
                             }
                             to_add -= to_move;
-                            _dst->size += to_move;
-                            _bwc->write_done(_dst, buc_id[i]);
+                            _bwc->finish_write_slice(_dst);
                         }
                     }
 

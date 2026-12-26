@@ -5,19 +5,29 @@
 #include "bgj_hd.h"
 #include "pool_hd_device.h"
 
+#if defined(__x86_64__) && !defined(__CUDA_ARCH__)
+#include <immintrin.h>
+#endif
+
 struct dh_reducer_t;
 struct dh_bucketer_t;
 
 constexpr int hdh_nbits = 256;
 constexpr int tdh_nbits = 256;
 constexpr int dh_nbits = 512;
+#if HD_A100X2_1TB_CACHE_PROFILE
+constexpr int dhb_blocks = 108;
+constexpr int v2h_blocks = 108;
+constexpr int dhr_blocks = 216;
+#else
 constexpr int dhb_blocks = 64;
+constexpr int v2h_blocks = 64;
+constexpr int dhr_blocks = 64;
+#endif
 constexpr int dhb_threads = 256;
 constexpr int dhb_shmem = 101376;
-constexpr int v2h_blocks = 64;
 constexpr int v2h_threads = 256;
 constexpr int v2h_shmem = 101376;
-constexpr int dhr_blocks = 64;
 constexpr int dhr_threads = 256;
 constexpr int dhr_shmem = 16 * dh_nbits + 513 * 32;
 
@@ -27,6 +37,7 @@ struct dh_data_t {
     float   v_dual[49 * hdh_nbits];
     int     dhalf;
     int     dshift;
+    int     ESD;
 };
 
 template <uint32_t CSD16, uint32_t ESD8>
@@ -58,21 +69,43 @@ struct dh_traits_t {
     static inline int max_batch_under(long lim) {
         return (lim / 256) * 256;
     }
+    static inline double dh_bsize_ratio(int ESD) {
+        if (const char *env = getenv("HD_DH_BSIZE_RATIO")) {
+            double v = atof(env);
+            if (v >= 5.0 && v <= 200.0) return v;
+        }
+        return DH_BSIZE_RATIO;
+    }
     static inline int buc_num_threads(int CSD) {
-        return DHB_DEFAULT_NUM_THREADS;
+        int ret = DHB_DEFAULT_NUM_THREADS;
+        if (const char *env = getenv("HD_DHB_THREADS")) {
+            int v = atoi(env);
+            if (v >= hw::gpu_num && v <= DHB_DEFAULT_NUM_THREADS) ret = v;
+        }
+        return ret;
     }
     static inline int red_num_threads(int CSD, int ESD) {
-        double beta = pow((DH_BSIZE_RATIO / sqrt(3.2 * pow(4./3., CSD * .5))), 1.0 / ESD);
+        const double bsize_ratio = dh_bsize_ratio(ESD);
+        double beta = pow((bsize_ratio / sqrt(3.2 * pow(4./3., CSD * .5))), 1.0 / ESD);
         if (beta > 0.95) beta = 0.95;
 
         long out_max_size = dhr_out_max_size(CSD);
-        long buc_max_size = DH_BSIZE_RATIO * sqrt(3.2 * pow(4./3., CSD * .5)) * 
+        long buc_max_size = bsize_ratio * sqrt(3.2 * pow(4./3., CSD * .5)) * 
                     (6.9367057575991202 - 0.0254642974101921 * ESD - 6.1327667887667809 * beta) * 1.1;
         if (buc_max_size > 3.2 * pow(4./3., CSD * .5)) buc_max_size = 3.2 * pow(4./3., CSD * .5);
         long gram_per_threads = out_max_size * 8L + buc_max_size * (long)(dh_nbits / 8 + 176) + taskVecs * 176;
         long threads_per_device = floor(DHR_GRAM_SLIMIT / gram_per_threads);
         int ret = threads_per_device * hw::gpu_num;
         if (ret > DHR_DEFAULT_NUM_THREADS) ret = DHR_DEFAULT_NUM_THREADS;
+#if HD_A100X2_1TB_CACHE_PROFILE
+        if (ret > 4 * hw::gpu_num) ret = 4 * hw::gpu_num;
+#endif
+        if (const char *env = getenv("HD_DHR_THREADS")) {
+            int v = atoi(env);
+            int hbm_cap = threads_per_device * hw::gpu_num;
+            if (hbm_cap > DHR_DEFAULT_NUM_THREADS) hbm_cap = DHR_DEFAULT_NUM_THREADS;
+            if (v >= hw::gpu_num && v <= hbm_cap) ret = v;
+        }
         return ret;
     }
     static inline int dh_threshold(int CSD, int ESD) {
@@ -192,9 +225,27 @@ struct dh_traits_t {
         if (ESD8 == 48) return min_lift_kernel<176, 48>;
         return nullptr;
     }
-    static inline void sign_copy_epi8(int8_t *dst, int8_t *src, int CSD, int sign) {
-        memcpy(dst, src, CSD);
-        if (sign) for (int i = 0; i < CSD; i++) dst[i] = -dst[i];
+    static inline void sign_copy_epi8(int8_t *dst, const int8_t *src, int CSD, int sign) {
+        if (!sign) {
+            memcpy(dst, src, CSD);
+            return;
+        }
+        int i = 0;
+#if defined(__AVX512BW__) && !defined(__CUDA_ARCH__)
+        const __m512i z512 = _mm512_setzero_si512();
+        for (; i + 64 <= CSD; i += 64) {
+            __m512i v = _mm512_loadu_si512((const void *)(src + i));
+            _mm512_storeu_si512((void *)(dst + i), _mm512_sub_epi8(z512, v));
+        }
+#endif
+#if defined(__AVX2__) && !defined(__CUDA_ARCH__)
+        const __m256i z256 = _mm256_setzero_si256();
+        for (; i + 32 <= CSD; i += 32) {
+            __m256i v = _mm256_loadu_si256((const __m256i *)(src + i));
+            _mm256_storeu_si256((__m256i *)(dst + i), _mm256_sub_epi8(z256, v));
+        }
+#endif
+        for (; i < CSD; i++) dst[i] = -src[i];
     }
 };
 

@@ -2498,17 +2498,44 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::flush() {
     if (writeback) _force_disk_flush.store(true);
     if (_lazy_sync) __drain_sync_queue();
     if (_spill_flat_fd >= 0 && _flat_slot && !_flat_ephemeral) {
-        long flat_flushed = 0;
+        // Flush flat-spill chunks in descending slot order and shrink
+        // .spill_flat.bin via ftruncate() every 2,048 chunks (~2.7 GiB).
+        // This reclaims NVMe space incrementally so peak disk usage during
+        // flush stays bounded even at CSD 152-155 on a 3.7 TB volume.
+        std::vector<std::pair<int32_t, long>> flat_entries;
+        flat_entries.reserve((size_t)_num_chunks);
         for (long id = 0; id < _num_chunks; ++id) {
+            int32_t slot = __atomic_load_n(&_flat_slot[id], __ATOMIC_ACQUIRE);
+            if (slot >= 0) flat_entries.emplace_back(slot, id);
+        }
+        std::sort(flat_entries.begin(), flat_entries.end(),
+                  [](const std::pair<int32_t, long> &a, const std::pair<int32_t, long> &b) {
+                      return a.first > b.first;
+                  });
+        long flat_flushed = 0;
+        const size_t n_flat = flat_entries.size();
+        for (size_t idx = 0; idx < n_flat; ++idx) {
+            const long id = flat_entries[idx].second;
             if (__atomic_load_n(&_flat_slot[id], __ATOMIC_ACQUIRE) < 0) continue;
             chunk_t *chunk = fetch(id);
             if (!chunk) abort();
             release_sync(id);
-            if ((++flat_flushed & 2047L) == 0) __drain_sync_queue();
+            if ((++flat_flushed & 2047L) == 0) {
+                __drain_sync_queue();
+                int32_t rem_max = -1;
+                for (size_t k = idx + 1; k < n_flat; ++k) {
+                    if (__atomic_load_n(&_flat_slot[flat_entries[k].second], __ATOMIC_ACQUIRE) >= 0) {
+                        rem_max = flat_entries[k].first;
+                        break;
+                    }
+                }
+                const off_t new_len = (off_t)(rem_max + 1) * (off_t)_flat_slot_bytes;
+                if (ftruncate(_spill_flat_fd, new_len) != 0) {}
+            }
         }
         if (flat_flushed) {
             __drain_sync_queue();
-            fprintf(stderr, "[pwc] flushed %ld flat-spill chunks to standard .pool files\n", flat_flushed);
+            fprintf(stderr, "[pwc] flushed %ld flat-spill chunks to standard .pool files (incremental truncate)\n", flat_flushed);
         }
         if (ftruncate(_spill_flat_fd, 0) != 0) {}
         _flat_next_slot.store(0, std::memory_order_relaxed);
