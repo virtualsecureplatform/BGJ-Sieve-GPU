@@ -89,6 +89,10 @@ struct bwc_manager_tmpl : private pwc_manager_tmpl<logger_t> {
     
     // make sure the bucket is in prepare, otherwise return NULL
     chunk_t *fetch_for_write(long bucket_id);
+    // lock-free slice reservation: reserves [out_pos, out_pos + out_count) in a
+    // bucket chunk under a brief spinlock so multiple threads scatter in parallel.
+    chunk_t *reserve_write_slice(long bucket_id, int want, int *out_pos, int *out_count);
+    void finish_write_slice(chunk_t *chunk);
     // make sure the bucket is ready, otherwise return NULL
     // also return NULL if the bucket is empty
     chunk_t *fetch_for_read(long bucket_id);
@@ -231,6 +235,7 @@ struct bwc_manager_tmpl : private pwc_manager_tmpl<logger_t> {
     int32_t _num_wl, _num_wp;
     chunk_t *_writing_prefetch_chunks[bwc_auto_prefetch_for_write];
     pthread_spinlock_t _bwc_wp_lock;
+    int32_t *_chunk_write_refs = NULL;
 
     int32_t _num_ready_buckets;
     int32_t _num_prefetched_bucket;

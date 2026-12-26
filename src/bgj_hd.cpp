@@ -142,6 +142,8 @@ template <class logger_t> bwc_manager_tmpl<logger_t>::bwc_manager_tmpl(
 
     pthread_spin_init(&_bwc_wp_lock, PTHREAD_PROCESS_SHARED);
     pthread_spin_init(&_bwc_lock, PTHREAD_PROCESS_SHARED);
+    _chunk_write_refs = (int32_t *)calloc(pwc_manager_tmpl<logger_t>::_ck_cache_id_mask + 1, sizeof(int32_t));
+    if (!_chunk_write_refs) abort();
     
     this->_pool = p;
     this->set_dirname("bucket");
@@ -571,6 +573,8 @@ template <class logger_t> bwc_manager_tmpl<logger_t>::~bwc_manager_tmpl() {
         pthread_spin_destroy(&_bucket_lock[i]);
     }
     pthread_spin_destroy(&_bwc_lock);
+    free(_chunk_write_refs);
+    _chunk_write_refs = NULL;
 
     this->_syncing_pool.wait_work();
     this->_loading_pool.wait_work();
@@ -1141,6 +1145,89 @@ template <class logger_t> chunk_t *bwc_manager_tmpl<logger_t>::fetch_for_read(lo
             #endif
             return &_cached_chunks[_chunk_status[ret] & _ck_cache_id_mask];
         }
+    }
+}
+
+template <class logger_t> chunk_t *bwc_manager_tmpl<logger_t>::reserve_write_slice(
+        long bucket_id, int want, int *out_pos, int *out_count) {
+    lg_init();
+    constexpr uint32_t _bk_all_status = l0_bucket_t::_bk_writing | l0_bucket_t::_bk_ready |
+                                        l0_bucket_t::_bk_reading | l0_bucket_t::_bk_caching;
+    constexpr int32_t _ref_sealed = 0x40000000;
+    volatile int32_t *_num_wp_ptr_vol = reinterpret_cast<volatile int32_t*>(&_num_wp);
+
+    #if ENABLE_PROFILING
+    ev_f4w.fetch_add(1);
+    int first_try = 0x2;
+    #endif
+
+    for (;;) {
+        #if ENABLE_PROFILING
+        first_try >>= 1;
+        #endif
+        if ((_bucket[bucket_id].status & _bk_all_status) != l0_bucket_t::_bk_writing) {
+            lg_err("wrong input bucket(%ld) status(%x)", bucket_id, _bucket[bucket_id].status);
+            lg_exit();
+            return NULL;
+        }
+
+        pthread_spin_lock(&_bucket_lock[bucket_id % bwc_bucket_locks]);
+        chunk_t *ck = _bucket[bucket_id].writing_chunk;
+        if (ck == (chunk_t *)-1) {
+            pthread_spin_unlock(&_bucket_lock[bucket_id % bwc_bucket_locks]);
+#if defined(__x86_64__)
+            __builtin_ia32_pause();
+#endif
+            continue;
+        }
+        bool popped_new = false;
+        if (ck == NULL) {
+            if (*_num_wp_ptr_vol) {
+                pthread_spin_lock(&_bwc_wp_lock);
+                if (*_num_wp_ptr_vol) ck = _writing_prefetch_chunks[--_num_wp];
+                pthread_spin_unlock(&_bwc_wp_lock);
+            }
+            if (!ck) {
+                pthread_spin_unlock(&_bucket_lock[bucket_id % bwc_bucket_locks]);
+                __prefetch_for_writing();
+                continue;
+            }
+            __atomic_store_n(&_chunk_write_refs[ck->id], 0, __ATOMIC_RELEASE);
+            _bucket[bucket_id].add_chunk(ck->id);
+            _bucket[bucket_id].writing_chunk = ck;
+            popped_new = true;
+        }
+
+        const int pos = ck->size;
+        const int avail = Pool_hd_t::chunk_max_nvecs - pos;
+        const int n = want < avail ? want : avail;
+        ck->size = pos + n;
+        __atomic_fetch_add(&_chunk_write_refs[ck->id], 1, __ATOMIC_ACQ_REL);
+        bool sealed = false;
+        if (ck->size >= Pool_hd_t::chunk_max_nvecs) {
+            _bucket[bucket_id].writing_chunk = NULL;
+            __atomic_fetch_or(&_chunk_write_refs[ck->id], _ref_sealed, __ATOMIC_ACQ_REL);
+            sealed = true;
+        }
+        pthread_spin_unlock(&_bucket_lock[bucket_id % bwc_bucket_locks]);
+
+        if (popped_new || sealed) __prefetch_for_writing();
+        *out_pos = pos;
+        *out_count = n;
+        lg_exit();
+        #if ENABLE_PROFILING
+        if (first_try) ev_f4w_hit.fetch_add(1);
+        #endif
+        return ck;
+    }
+}
+
+template <class logger_t> void bwc_manager_tmpl<logger_t>::finish_write_slice(chunk_t *chunk) {
+    constexpr int32_t _ref_sealed = 0x40000000;
+    const int32_t after = __atomic_sub_fetch(&_chunk_write_refs[chunk->id], 1, __ATOMIC_ACQ_REL);
+    if (after == _ref_sealed) {
+        __atomic_store_n(&_chunk_write_refs[chunk->id], 0, __ATOMIC_RELEASE);
+        release_sync(chunk->id);
     }
 }
 

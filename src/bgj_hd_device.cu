@@ -584,6 +584,10 @@ long red_traits_t::buc_max_size(int CSD, int ESD, int strategy) {
                     strategy == Reducer_t::strategy_bgj4 ? BGJ4_L0_MIN_ALPHA0 : 0.0;
     if (strategy == Reducer_t::strategy_bgj3 || strategy == Reducer_t::strategy_bgj3l) {
         ret = 1.05 * pow(2.0, 0.17286844935741618734 * CSD + 0.27598874612316492971);
+        if (const char *s = getenv("HD_BUC_MAX_SIZE_SCALE")) {
+            double sc = atof(s);
+            if (sc >= 0.70 && sc <= 1.25) ret = (long)(ret * sc);
+        }
     } else {
         ret = 1.05 * size_ratio * pow(4./3., CSD * .5) * buc_traits_t::l0_out_max_size_ratio(alpha0, ESD, CSD) * 0.9;
     }
@@ -2977,20 +2981,20 @@ int Bucketer_t::_batch(int tid, int replace_th, int batch0, bool final_cleanup,
                 struct timeval fetch_start, fetch_end;
                 gettimeofday(&fetch_start, NULL);
                 #endif
-                chunk_t *_dst = _bwc->fetch_for_write(buc_id[i]);
+                int dst_base = 0, to_move = 0;
+                chunk_t *_dst = _bwc->reserve_write_slice(buc_id[i], to_add, &dst_base, &to_move);
                 #if ENABLE_PROFILING
                 gettimeofday(&fetch_end, NULL);
                 logger->ev_ld_stall_us += (fetch_end.tv_sec - fetch_start.tv_sec) * 1000000 + fetch_end.tv_usec - fetch_start.tv_usec;
                 #endif
                 if (!_dst) {
-                    lg_err("tid = %d, bucket %d(%d-th this batch) fetch_for_write failed, "
+                    lg_err("tid = %d, bucket %d(%d-th this batch) reserve_write_slice failed, "
                            "%d entries ignored", tid, buc_id[i], i, to_add);
                     break;
                 }
 
-                const int to_move = to_add < chunk_max_nvecs - _dst->size ? to_add : chunk_max_nvecs - _dst->size;
-                int32_t *dst_norm = _dst->norm + _dst->size;
-                int8_t *dst_vec = _dst->vec + (size_t)_dst->size * CSD;
+                int32_t *dst_norm = _dst->norm + dst_base;
+                int8_t *dst_vec = _dst->vec + (size_t)dst_base * CSD;
                 if (all_full_chunks && !_measure_stale && !_int4_buckets) {
                     for (int j = 0; j < to_move; j++) {
                         const uint32_t enc = (uint32_t)entry[to_add - 1 - j];
@@ -3029,8 +3033,7 @@ int Bucketer_t::_batch(int tid, int replace_th, int batch0, bool final_cleanup,
                     }
                 }
                 to_add -= to_move;
-                _dst->size += to_move;
-                _bwc->write_done(_dst, buc_id[i]);
+                _bwc->finish_write_slice(_dst);
             }
         }
 
