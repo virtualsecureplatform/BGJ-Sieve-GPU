@@ -1,0 +1,36 @@
+=== lll.basis ===
+determinant_check prime=1000000007 reference=103713176 candidate=896286831 status=ok
+determinant_check prime=1000000009 reference=534656064 candidate=465343945 status=ok
+determinant_check prime=998244353 reference=87901383 candidate=910342970 status=ok
+determinant_check prime=2147483647 reference=1962446275 candidate=185037372 status=ok
+=== lll_bkz60.basis ===
+determinant_check prime=1000000007 reference=103713176 candidate=896286831 status=ok
+determinant_check prime=1000000009 reference=534656064 candidate=465343945 status=ok
+determinant_check prime=998244353 reference=87901383 candidate=910342970 status=ok
+determinant_check prime=2147483647 reference=1962446275 candidate=185037372 status=ok
+=== bkz124.basis ===
+determinant_check prime=1000000007 reference=103713176 candidate=103713176 status=ok
+determinant_check prime=1000000009 reference=534656064 candidate=534656064 status=ok
+determinant_check prime=998244353 reference=87901383 candidate=87901383 status=ok
+determinant_check prime=2147483647 reference=1962446275 candidate=1962446275 status=ok
+=== bkz144.basis ===
+determinant_check prime=1000000007 reference=103713176 candidate=896286831 status=ok
+determinant_check prime=1000000009 reference=534656064 candidate=465343945 status=ok
+determinant_check prime=998244353 reference=87901383 candidate=910342970 status=ok
+determinant_check prime=2147483647 reference=1962446275 candidate=185037372 status=ok
+=== bkz154.basis ===
+determinant_check prime=1000000007 reference=103713176 candidate=103713176 status=ok
+determinant_check prime=1000000009 reference=534656064 candidate=534656064 status=ok
+determinant_check prime=998244353 reference=87901383 candidate=87901383 status=ok
+determinant_check prime=2147483647 reference=1962446275 candidate=1962446275 status=ok
+=== bkz160.basis ===
+determinant_check prime=1000000007 reference=103713176 candidate=103713176 status=ok
+determinant_check prime=1000000009 reference=534656064 candidate=534656064 status=ok
+determinant_check prime=998244353 reference=87901383 candidate=87901383 status=ok
+determinant_check prime=2147483647 reference=1962446275 candidate=1962446275 status=ok
+=== solution-3531.txt ===
+hnf_membership mod p == 0 (OK), gcd = 1, norm2 = 12467945, norm = 3530.997734 (1.048924 GH)
+=== solution-3490.txt ===
+hnf_membership mod p == 0 (OK), gcd = 1, norm2 = 12178840, norm = 3489.819480 (1.036692 GH)
+=== solution-3475.txt ===
+hnf_membership mod p == 0 (OK), gcd = 1, norm2 = 12073594, norm = 3474.707757 (1.032203 GH)

@@ -1,0 +1,25 @@
+https://github.com/virtualsecureplatform/BGJ-Sieve-GPU/tree/perf/a100-2gpu-1TB
+Single-machine run on 2x NVIDIA A100 PCIe 40GB + 1TB RAM + 4x 1TB NVMe RAID-0 through CSD151 (8.67B vectors) and tuned dual-hash lifting (ESD 28), recovering norm 3474.71 (rounded 3475, 1.03220 GH).
+
+Preprocessed by fplll LLL + pruned BKZ-60 and a sparse 4-stage 1-tour GPU pump-and-jump BKZ schedule (dual hashing disabled during BKZ):
+    LLL + BKZ-60: ~5m
+    GPU BKZ-124 (BSD 100, D4F 24, jump 9): 40m 20s
+    GPU BKZ-144 (BSD 118, D4F 26, jump 9): 1h 57m 16s
+    GPU BKZ-154 (BSD 128, D4F 26, jump 9): 7h 56m 08s
+    GPU BKZ-160 (BSD 132, D4F 28, jump 12): 13h 53m 18s (b_0 = 4010.71)
+Sieving times (BGJ1/BGJ2 <=145, tuned BGJ3 146-151, MLD 120, flat O_DIRECT NVMe spill with interleaved RAM pinning + lock-free BWC scatter):
+    CSD 60-145: 18h 35m 14s (best single-vector lift 3730.28)
+    CSD 145-146: 4h 07m 26s (best single-vector lift 3730.28)
+    CSD 146-147: 5h 28m 44s (best single-vector lift 3661.36)
+    CSD 147-148: 9h 32m 10s (best single-vector lift 3661.36)
+    CSD 148-149: 13h 12m 10s (6.50B vectors, 359.8 TOPS, best single-vector lift 3611.61)
+    CSD 149-150: 18h 24m 41s (7.51B vectors, 372.4 TOPS, best single-vector lift 3611.61)
+    CSD 150-151: 21h 22m 26s (8.67B vectors, 351.0 TOPS, best single-vector lift 3489.82, 1.03669 GH)
+Tuned dual-hash lifting (dh_final on CSD151 pool, 8.67B vectors, ESD 28, HD_DH_TH=194, 108-SM blocks, fixed v_dual_sampling, lock-free scatter):
+    4h search (11 batches, 3840 buckets, 32,471.4T pairs @ 2,413.6 Gpairs/s): 3h 46m 48s (best 3474.71, norm^2 12073594, 1.03220 GH; found 10m 27s into reducer / 27m 20s from launch)
+Critical-path runtime (BKZ-124..160 + CSD 60..151 + tuned DH151): 118h 56m 41s (115h 37m 13s to 3474.71; 134h 57m 31s total incl. intermediate DH146-DH150 gates)
+Peak GPU power (10s nvidia-smi sampling across all 17 GPU stages): 416.9W single GPU, 678.5W combined (376.7W combined average)
+    Intel Xeon Silver 4216 x2
+    NVIDIA A100 PCIe 40GB x2
+    1TB RAM
+    4x 1TB WD_BLACK SN8100 NVMe RAID-0 (local pool spill & checkpoint storage)

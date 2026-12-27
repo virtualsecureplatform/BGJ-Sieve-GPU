@@ -1,0 +1,98 @@
+[2026-12-20 19:31:52 UTC] === SVP-179 seed 0 Phase 2 Zero-Spill Sieve (BGJ2 <=145, tuned BGJ3 repeat=4 @ 146-147) ===
+[2026-12-20 19:31:52 UTC] START csd60_145: --TSD 145 --MLD 120 (BGJ2, arena=580G, bwc=240G, batch0=128, zero spill)
+[2026-12-21 14:07:06 UTC] DONE sieve145 in 66914s (18h 35m 14s)
+  [csd60_145] Best [pos 0]: norm=3730.283099 (1.108124 GH, norm2=13915012, margin=-1507006)
+[2026-12-21 14:07:07 UTC] Cloning CSD 145 checkpoint to sieve_csd146 via XFS reflink...
+[2026-12-21 14:07:57 UTC] START csd146: --CSD 145 --TSD 146 --MLD 120 (BGJ3 repeat=4, 4 red, arena=660G, bwc=180G, zero pool spill)
+[2026-12-21 15:02:28 UTC] === SVP-179 seed 0 Phase 2 Zero-Spill Sieve (BGJ2 <=145, tuned BGJ3 repeat=4 @ 146-147) ===
+[2026-12-21 15:02:28 UTC] Cloning CSD 145 checkpoint to sieve_csd146 via XFS reflink...
+[2026-12-21 15:04:17 UTC] START csd146: --CSD 145 --TSD 146 --MLD 120 (BGJ3 repeat=4, 4 red, arena=660G, bwc=180G, zero pool spill)
+[2026-12-21 19:11:43 UTC] DONE sieve146 in 14846s (4h 07m 26s)
+  [csd146] Best [pos 0]: norm=3730.283099 (1.108124 GH, norm2=13915012, margin=-1507006)
+[2026-12-21 19:11:44 UTC] Cloning CSD 146 checkpoint to sieve_csd146_dh via XFS reflink...
+[2026-12-21 19:12:19 UTC] START dh146: --task dh --POS 0 (ESD=33, HD_DH_MAXTIME=3600, arena=745G, bwc=96G)
+[2026-12-21 20:24:24 UTC] DONE dh146 in 4325s (1h 12m 05s)
+  [dh146] Best [pos 0]: norm=3563.292298 (1.058518 GH, norm2=12697052, margin=-289046)
+[2026-12-21 20:25:11 UTC] Cloning CSD 146 checkpoint to sieve_csd147 via XFS reflink...
+[2026-12-21 20:25:53 UTC] START csd147: --CSD 146 --TSD 147 --MLD 120 (BGJ3 repeat=4, 4 red, arena=756G, bwc=100G, zero pool spill)
+[2026-12-22 01:54:37 UTC] DONE sieve147 in 19724s (5h 28m 44s)
+  [csd147] Best [pos 0]: norm=3661.359037 (1.087650 GH, norm2=13405550, margin=-997544)
+[2026-12-22 01:54:38 UTC] Cloning CSD 147 checkpoint to sieve_csd147_dh via XFS reflink...
+[2026-12-22 01:55:11 UTC] START dh147: --task dh --POS 0 (ESD=32, HD_DH_MAXTIME=7200, arena=804G, bwc=64G)
+[2026-12-22 04:16:05 UTC] DONE dh147 in 8454s (2h 20m 54s)
+  [dh147] Best [pos 0]: norm=3605.636144 (1.071097 GH, norm2=13000612, margin=-592606)
+[2026-12-22 04:16:06 UTC] === Phase 2 COMPLETE ===
+[2026-12-22 04:25:51 UTC] === SVP-179 seed 0 Phase 2B: CSD 147 -> 148 (Phase A BGJ3: batch1=128, tpb=2, rep=4, gpu_uid_dedup=1) + DH148 (ESD=31) ===
+[2026-12-22 04:25:51 UTC] Cloning CSD 147 checkpoint to sieve_csd148 via XFS reflink...
+[2026-12-22 04:26:29 UTC] START csd148: --CSD 147 --TSD 148 --MLD 120 (BGJ3 b1=128 tpb=2 rep=4 gpu_uid=1, PWC=780G/arena=792G/BWC=80G)
+[2026-12-22 05:02:39 UTC] === SVP-179 seed 0 Phase 2B: CSD 147 -> 148 (Phase A BGJ3: batch1=128, tpb=2, rep=4, gpu_uid_dedup=1) + DH148 (ESD=31) ===
+[2026-12-22 05:02:39 UTC] Cloning CSD 147 checkpoint to sieve_csd148 via XFS reflink...
+[2026-12-22 05:03:45 UTC] START csd148: --CSD 147 --TSD 148 --MLD 120 (BGJ3 b1=128 tpb=2 rep=4 gpu_uid=1, PWC=736G/arena=748G/BWC=56G)
+[2026-12-22 06:55:13 UTC] === SVP-179 seed 0 Phase 2B: CSD 147 -> 148 (Phase A BGJ3: batch1=128, tpb=2, rep=4, gpu_uid_dedup=1) + DH148 (ESD=31) ===
+[2026-12-22 06:55:13 UTC] Cloning CSD 147 checkpoint to sieve_csd148 via XFS reflink...
+[2026-12-22 06:57:17 UTC] START csd148: --CSD 147 --TSD 148 --MLD 120 (BGJ3 b1=128 tpb=2 rep=4 gpu_uid=1, THP+CompactUT+pfch64+io12, PWC=776G/arena=788G/BWC=64G)
+[2026-12-22 07:54:14 UTC] === SVP-179 seed 0 Phase 2B: CSD 147 -> 148 (Phase A BGJ3: batch1=128, tpb=2, rep=4, gpu_uid_dedup=1) + DH148 (ESD=31) ===
+[2026-12-22 07:54:14 UTC] Cloning CSD 147 checkpoint to sieve_csd148 via XFS reflink...
+[2026-12-22 07:56:20 UTC] START csd148: --CSD 147 --TSD 148 --MLD 120 (BGJ3 b1=128 tpb=2 rep=4 gpu_uid=1, THP+CompactUT+pfch64+io12, PWC=776G/arena=788G/BWC=64G)
+[2026-12-22 08:57:22 UTC] === SVP-179 seed 0 Phase 2B: CSD 147 -> 148 (Phase A BGJ3: batch1=128, tpb=2, rep=4, gpu_uid_dedup=1) + DH148 (ESD=31) ===
+[2026-12-22 08:57:22 UTC] Cloning CSD 147 checkpoint to sieve_csd148 via XFS reflink...
+[2026-12-22 08:59:23 UTC] START csd148: --CSD 147 --TSD 148 --MLD 120 (BGJ3 b1=128 tpb=2 rep=4 gpu_uid=1, THP+CompactUT+pfch64+io12+pin, PWC=756G/arena=768G/BWC=104G)
+[2026-12-23 02:25:51 UTC] === SVP-179 seed 0 Phase 2B: CSD 147 -> 148 (Phase A BGJ3: batch1=128, tpb=2, rep=4, gpu_uid_dedup=1) + DH148 (ESD=31) ===
+[2026-12-23 02:25:51 UTC] Cloning CSD 147 checkpoint to sieve_csd148 via XFS reflink...
+[2026-12-23 02:27:49 UTC] START csd148: --CSD 147 --TSD 148 --MLD 120 (BGJ3 b1=256 tpb=2 rep=4 gpu_uid=1, batch0=16, THP+CompactUT+pfch64+io12+pin, PWC=732G/arena=744G/BWC=144G)
+[2026-12-23 02:36:47 UTC] === SVP-179 seed 0 Phase 2B: CSD 147 -> 148 (Phase A BGJ3: batch1=128, tpb=2, rep=4, gpu_uid_dedup=1) + DH148 (ESD=31) ===
+[2026-12-23 02:36:47 UTC] Cloning CSD 147 checkpoint to sieve_csd148 via XFS reflink...
+[2026-12-23 02:37:48 UTC] START csd148: --CSD 147 --TSD 148 --MLD 120 (BGJ3 b1=256 tpb=2 rep=4 gpu_uid=1, batch0=16, fast_load+skip_chk+THP+CompactUT+pfch64+io12+pin, PWC=740G/arena=752G/BWC=144G)
+[2026-12-23 06:23:22 UTC] === SVP-179 seed 0 Phase 2B: CSD 147 -> 148 (Phase A BGJ3: batch1=128, tpb=2, rep=4, gpu_uid_dedup=1) + DH148 (ESD=31) ===
+[2026-12-23 06:23:22 UTC] Cloning CSD 147 checkpoint to sieve_csd148 via XFS reflink...
+[2026-12-23 06:24:59 UTC] START csd148: --CSD 147 --TSD 148 --MLD 120 (BGJ3 b1=256 tpb=2 rep=4 gpu_uid=1, batch0=16, fast_load+skip_chk+THP+CompactUT+pfch64+io12+pin, PWC=740G/arena=752G/BWC=144G)
+[2026-12-23 15:57:09 UTC] DONE sieve148 in 34330s (9h 32m 10s)
+  [csd148] Best [pos 0]: norm=3661.359037 (1.087650 GH, norm2=13405550, margin=-997544)
+[2026-12-23 15:57:10 UTC] Cloning CSD 148 checkpoint to sieve_csd148_dh via XFS reflink...
+[2026-12-23 15:57:45 UTC] START dh148: --task dh --POS 0 (ESD=31, HD_DH_MAXTIME=10800, skip_chk+THP+CompactUT, PWC=776G, arena=848G, BWC=64G)
+[2026-12-23 19:14:40 UTC] DONE dh148 in 11815s (3h 16m 55s)
+  [dh148] Best [pos 0]: norm=3559.236997 (1.057313 GH, norm2=12668168, margin=-260162)
+[2026-12-23 19:14:41 UTC] === Phase 2B (CSD 148 + DH148) COMPLETE ===
+[2026-12-24 01:30:18 UTC] === SVP-179 seed 0 Phase 2C: CSD 148 -> 149 (BGJ3 b1=256 tpb=2 rep=4, flat spill + Bresenham interleave) + DH149 (ESD=30) ===
+[2026-12-24 01:30:19 UTC] Cloning CSD 148 checkpoint to sieve_csd149 via XFS reflink...
+[2026-12-24 01:31:01 UTC] START csd149: --CSD 148 --TSD 149 --MLD 120 (BGJ3 b1=256 tpb=2 rep=5 gpu_uid=1, batch0=16, max_ready=15, flat+interleave=795000, PWC=712G/arena=724G/BWC=168G)
+[2026-12-24 14:43:11 UTC] DONE sieve149 in 47530s (13h 12m 10s)
+  [csd149] Best [pos 0]: norm=3611.610444 (1.072871 GH, norm2=13043730, margin=-635724)
+[2026-12-24 14:43:12 UTC] Cloning CSD 149 checkpoint to sieve_csd149_dh via XFS reflink...
+[2026-12-24 14:43:53 UTC] START dh149: --task dh --POS 0 (ESD=30, HD_DH_MAXTIME=14400, fast_load+skip_chk+THP+pin+interleave, PWC=796G, arena=808G, BWC=72G)
+[2026-12-24 18:51:46 UTC] DONE dh149 in 14873s (4h 07m 53s)
+  [dh149] Best [pos 0]: norm=3587.371322 (1.065671 GH, norm2=12869233, margin=-461227)
+[2026-12-24 18:51:46 UTC] === Phase 2C (CSD 149 + DH149) COMPLETE ===
+[2026-12-24 19:38:10 UTC] === SVP-179 seed 0 Phase 2D: CSD 149 -> 150 (BGJ3 t=4 b1=128 tpb=2 rep=10 batch0=32, eager Zone-1 flat spill + flat BWC) + DH150 (ESD=29) ===
+[2026-12-24 19:38:10 UTC] Cloning CSD 149 checkpoint to sieve_csd150 via XFS reflink...
+[2026-12-24 19:38:55 UTC] START csd150: --CSD 149 --TSD 150 --MLD 120 (BGJ3 t=4 b1=128 tpb=2 rep=10 gpu_uid=1, batch0=32, PWC_MAX_SYNC=32, pfch=256, flat PWC+BWC, PWC=696G/arena=708G/BWC=168G)
+[2026-12-24 21:20:38 UTC] === SVP-179 seed 0 Phase 2D: CSD 149 -> 150 (BGJ3 t=4 b1=128 tpb=2 rep=10 batch0=32, eager Zone-1 flat spill + flat BWC) + DH150 (ESD=29) ===
+[2026-12-24 21:20:38 UTC] Cloning CSD 149 checkpoint to sieve_csd150 via XFS reflink...
+[2026-12-24 21:21:47 UTC] START csd150: --CSD 149 --TSD 150 --MLD 120 (BGJ3 t=4 b1=128 tpb=2 rep=10 gpu_uid=1, batch0=32, BWC_SSD=680G, max_ready=28, PWC_MAX_SYNC=32, pfch=256, flat PWC+BWC, PWC=696G/arena=708G/BWC=168G)
+[2026-12-24 22:45:05 UTC] === SVP-179 seed 0 Phase 2D: CSD 149 -> 150 (BGJ3 t=4 b1=128 tpb=2 rep=10 batch0=32, eager Zone-1 flat spill + flat BWC) + DH150 (ESD=29) ===
+[2026-12-24 22:45:05 UTC] Cloning CSD 149 checkpoint to sieve_csd150 via XFS reflink...
+[2026-12-24 22:46:20 UTC] START csd150: --CSD 149 --TSD 150 --MLD 120 (BGJ3 t=4 b1=128 tpb=2 rep=10 gpu_uid=1, batch0=32, BWC_SSD=680G, max_ready=24, BWC_wm70+MRF+pfch256, PWC_MAX_SYNC=32, flat PWC+BWC, PWC=696G/arena=708G/BWC=168G)
+[2026-12-25 00:35:30 UTC] === SVP-179 seed 0 Phase 2D: CSD 149 -> 150 (BGJ3 t=4 b1=128 tpb=2 rep=12 batch0=16, eager Zone-1 flat spill + flat BWC) + DH150 (ESD=29) ===
+[2026-12-25 00:35:30 UTC] Cloning CSD 149 checkpoint to sieve_csd150 via XFS reflink...
+[2026-12-25 00:36:39 UTC] START csd150: --CSD 149 --TSD 150 --MLD 120 (BGJ3 t=4 b1=128 tpb=2 rep=12 gpu_uid=1, batch0=16, z1_every=3, BWC=188G zero-spill, PWC=676G/arena=688G, PWC_MAX_SYNC=32, pfch=256)
+[2026-12-25 19:01:20 UTC] DONE sieve150 in 66281s (18h 24m 41s)
+  [csd150] Best [pos 0]: norm=3611.610444 (1.072871 GH, norm2=13043730, margin=-635724)
+[2026-12-25 19:01:20 UTC] Cloning CSD 150 checkpoint to sieve_csd150_dh via XFS reflink...
+[2026-12-25 19:02:06 UTC] START dh150: --task dh --POS 0 (ESD=29, HD_DH_MAXTIME=18000, fast_load+skip_chk+THP+pin+interleave, PWC=792G, arena=804G, BWC=72G)
+[2026-12-26 00:05:09 UTC] DONE dh150 in 18183s (5h 03m 03s)
+  [dh150] Best [pos 0]: norm=3530.997734 (1.048924 GH, norm2=12467945, margin=-59939)
+[2026-12-26 00:05:10 UTC] === Phase 2D (CSD 150 + DH150) COMPLETE ===
+[2026-12-26 01:53:34 UTC] === SVP-179 seed 0 Phase 2E: CSD 150 -> 151 (BGJ3 t=4 b1=128 tpb=2 rep=10 a2=0.295 bt=24 lock-free BWC scatter, z1_every=3, BWC=200G zero-spill) + DH151 (ESD=28) ===
+[2026-12-26 01:53:34 UTC] Cloning CSD 150 checkpoint to sieve_csd151 via XFS reflink...
+[2026-12-26 01:54:20 UTC] START csd151: --CSD 150 --TSD 151 --MLD 120 (BGJ3 t=4 b1=128 tpb=2 rep=10 a2=0.295 bt=24 batch0=16 z1_every=3 BWC=200G PWC=648G/arena=660G)
+[2026-12-26 23:16:46 UTC] DONE sieve151 in 76946s (21h 22m 26s)
+  [csd151] Best [pos 0]: norm=3489.819480 (1.036692 GH, norm2=12178840, margin=229166)
+  [csd151] *** SOLVED SVP-179 SEED 0! Verified mod p == 0, gcd=1, norm=3489.819480 (1.036692 GH) ***
+  [csd151] Saved: /mnt/nvme_raid0/bgj-sieve-gpu/work/svp179_seed0/solution_svp179_seed0_12178840.txt and /home/work-bleaker/kmatsuoka/sources/SVP-workspace/solution_svp179_seed0_12178840.txt
+[2026-12-26 23:16:46 UTC] === SOLVED AT CSD 151! Stopping early. ===
+[2026-12-27 00:55:27 UTC] === SVP-179 seed 0 Tuned DH151 (ESD=28, maxtime=14400s, th=194, dhr_t=8, dhb_t=24, 108-SM blocks, fixed v_dual, lock-free scatter) ===
+[2026-12-27 04:43:09 UTC] DONE dh151_tuned in 13608s (3h 46m 48s)
+  [dh151_tuned] Best [pos 0]: norm=3474.707757 (1.032203 GH, norm2=12073594, margin=33326)
+  [dh151_tuned] *** SOLVED SVP-179 SEED 0! Verified mod p == 0, gcd=1, norm=3474.707757 (1.032203 GH) ***
+  [dh151_tuned] Saved: /mnt/nvme_raid0/bgj-sieve-gpu/work/svp179_seed0/solution_svp179_seed0_12073594.txt and /home/work-bleaker/kmatsuoka/sources/SVP-workspace/solution_svp179_seed0_12073594.txt
+[2026-12-27 04:43:09 UTC] === SOLVED AT TUNED DH151! ===

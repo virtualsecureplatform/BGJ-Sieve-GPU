@@ -1,0 +1,36 @@
+[2026-12-19 19:04:14 UTC] === SVP-179 seed 0 Phase 1 GPU BKZ (2x A100-40GB + 1TB RAM, JUMP=9) ===
+[2026-12-19 19:04:14 UTC] START bkz124: BSD=100 D4F=24 JUMP=9 BDH=0 arena=64G bwc=64G input=L_179_0.lll_bkz60
+[2026-12-19 19:44:34 UTC] DONE bkz124 in 2420s (0h 40m 20s)
+determinant_check prime=1000000007 reference=103713176 candidate=103713176 status=ok
+determinant_check prime=1000000009 reference=534656064 candidate=534656064 status=ok
+determinant_check prime=998244353 reference=87901383 candidate=87901383 status=ok
+determinant_check prime=2147483647 reference=1962446275 candidate=1962446275 status=ok
+  [bkz124] det=OK | ||b_0||=6111.56 (1.8155 GH, n2=37351131) | min_row=b_0 ||b_0||=6111.56 (1.8155 GH, n2=37351131)
+  [bkz124] slope=-0.019969 | tailGH146=2191.27 (0.6509 GH) | tailGH147=2220.19 (0.6595 GH) | head32=4462.16 (1.3255 GH)
+[2026-12-19 19:44:35 UTC] START bkz144: BSD=118 D4F=26 JUMP=9 BDH=0 arena=64G bwc=64G input=L_179_0.bkz124.pre
+[2026-12-19 21:41:51 UTC] DONE bkz144 in 7036s (1h 57m 16s)
+determinant_check prime=1000000007 reference=103713176 candidate=896286831 status=ok
+determinant_check prime=1000000009 reference=534656064 candidate=465343945 status=ok
+determinant_check prime=998244353 reference=87901383 candidate=910342970 status=ok
+determinant_check prime=2147483647 reference=1962446275 candidate=185037372 status=ok
+  [bkz144] det=OK | ||b_0||=4828.22 (1.4343 GH, n2=23311700) | min_row=b_5 ||b_5||=4644.99 (1.3799 GH, n2=21575968)
+  [bkz144] slope=-0.018111 | tailGH146=2286.67 (0.6793 GH) | tailGH147=2314.19 (0.6875 GH) | head32=3688.19 (1.0956 GH)
+  [bkz144] NOTE: shortest vector is at row 5 (NOT row 0), shorter by 183.23!
+[2026-12-19 21:41:53 UTC] START bkz154: BSD=128 D4F=26 JUMP=9 BDH=0 arena=112G bwc=96G input=L_179_0.bkz144.pre
+[2026-12-20 05:38:01 UTC] DONE bkz154 in 28568s (7h 56m 08s)
+determinant_check prime=1000000007 reference=103713176 candidate=103713176 status=ok
+determinant_check prime=1000000009 reference=534656064 candidate=534656064 status=ok
+determinant_check prime=998244353 reference=87901383 candidate=87901383 status=ok
+determinant_check prime=2147483647 reference=1962446275 candidate=1962446275 status=ok
+  [bkz154] det=OK | ||b_0||=4319.66 (1.2832 GH, n2=18659428) | min_row=b_1 ||b_1||=4139.70 (1.2297 GH, n2=17137101)
+  [bkz154] slope=-0.017299 | tailGH146=2338.09 (0.6946 GH) | tailGH147=2364.46 (0.7024 GH) | head32=3341.55 (0.9926 GH)
+  [bkz154] NOTE: shortest vector is at row 1 (NOT row 0), shorter by 179.96!
+[2026-12-20 05:38:04 UTC] START bkz160: BSD=132 D4F=28 JUMP=12 BDH=0 arena=160G bwc=128G input=L_179_0.bkz154.pre
+[2026-12-20 19:31:22 UTC] DONE bkz160 in 49998s (13h 53m 18s)
+determinant_check prime=1000000007 reference=103713176 candidate=103713176 status=ok
+determinant_check prime=1000000009 reference=534656064 candidate=534656064 status=ok
+determinant_check prime=998244353 reference=87901383 candidate=87901383 status=ok
+determinant_check prime=2147483647 reference=1962446275 candidate=1962446275 status=ok
+  [bkz160] det=OK | ||b_0||=4010.71 (1.1914 GH, n2=16085828) | min_row=b_0 ||b_0||=4010.71 (1.1914 GH, n2=16085828)
+  [bkz160] slope=-0.017157 | tailGH146=2350.33 (0.6982 GH) | tailGH147=2377.02 (0.7061 GH) | head32=3261.19 (0.9688 GH)
+[2026-12-20 19:31:25 UTC] === Phase 1 GPU BKZ COMPLETE ===

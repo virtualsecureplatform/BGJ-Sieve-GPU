@@ -1,0 +1,18 @@
+{
+  "name": "svp179-seed0-a100x2-sparse-bkz160",
+  "dimension": 179,
+  "seed": 0,
+  "gh": 3366.303294,
+  "hof_record_norm": 3523,
+  "target_norm2": 12408006,
+  "defaults": {
+    "dual_hash_ratio": 0,
+    "tours": 1
+  },
+  "stages": [
+    {"name": "bkz124", "sieve_dimension": 100, "d4f": 24, "jump": 9},
+    {"name": "bkz144", "sieve_dimension": 118, "d4f": 26, "jump": 9},
+    {"name": "bkz154", "sieve_dimension": 128, "d4f": 26, "jump": 9},
+    {"name": "bkz160", "sieve_dimension": 132, "d4f": 28, "jump": 12}
+  ]
+}
