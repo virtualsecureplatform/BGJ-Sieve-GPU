@@ -55,7 +55,9 @@ inline long runtime_bwc_max_cached_chunks(long default_chunks,
     const long chunks = gib > 0.0
         ? (long)(gib * (double)(1ULL << 30) / (double)chunk_nbytes)
         : 0;
-    if (chunks < 256 || chunks > default_chunks) return default_chunks;
+    const long max_chunks = std::max(default_chunks,
+                                     (long)((768ULL << 30) / chunk_nbytes));
+    if (chunks < 256 || chunks > max_chunks) return default_chunks;
     return chunks;
 }
 

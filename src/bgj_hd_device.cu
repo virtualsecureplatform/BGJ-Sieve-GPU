@@ -2367,6 +2367,14 @@ Bucketer_t::Bucketer_t(Pool_hd_t *pool, bwc_manager_t *bwc, swc_manager_t *swc, 
     this->_improve_ratio     = bgj_default_improve_ratio;
     this->_saturation_ratio  = bgj_default_saturation_ratio;
     this->_saturation_radius = bgj_default_saturation_radius;
+    if (pool && pool->down_sieve_flag) {
+        if (const char *env = getenv("HD_BKZ_DOWN_SAT_SCALE")) {
+            double s = atof(env);
+            if (s > 0.1 && s <= 1.0) {
+                this->_saturation_ratio = bgj_default_saturation_ratio * s;
+            }
+        }
+    }
 
 
     #if ENABLE_PROFILING

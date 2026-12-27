@@ -63,6 +63,8 @@ struct task_config_t {
     long enable_dual_hash = 0;
     long dual_hash_ratio = val_not_assigned;
     long enable_down_sieve = 0;
+    long is_last_pump = 1;
+    long pump_jump_step = 0;
     /* for dual hash only */
     long target_position = val_not_assigned;
     /* for bkz only */
@@ -907,10 +909,27 @@ int task_config_t::_run_local_pump() {
 
     pool.down_sieve_flag = 1;
 
+    long down_max_ind = 0;
+    if (!is_last_pump) {
+        if (const char *env = getenv("HD_BKZ_DOWN_MAX_IND")) {
+            down_max_ind = atol(env);
+        } else if (const char *env = getenv("HD_BKZ_DOWN_EXTRA_IND")) {
+            long extra = atol(env);
+            if (extra >= 0 && pump_jump_step > 0) {
+                down_max_ind = pump_jump_step + extra;
+            }
+        }
+    }
+    long dh_max_ind = 0;
+    if (const char *env = getenv("HD_BKZ_DH_MAX_IND")) {
+        dh_max_ind = atol(env);
+    }
+
     int ind = 0;
     while (pool.CSD >= 60) {
         long pos = -1;
-        if (enable_dual_hash) {
+        const bool use_dh_here = enable_dual_hash && (dh_max_ind <= 0 || ind < dh_max_ind);
+        if (use_dh_here) {
             double dh_expect_time = enable_down_sieve ? (last_sieve_time * dual_hash_ratio * 1e-3) : 
                                                         (pow(10.0, pool.CSD * 0.1 - 11.4) * (pool.index_l - ind) / 32.0);
             printf("[pump-down] begin dh_insert csd=%ld ind=%d target_index=%ld "
@@ -927,6 +946,13 @@ int task_config_t::_run_local_pump() {
         hd_timed("basis_checkpoint", pool.CSD, ind_l, ind_r, "down", [&] { return L_locs.store(".bkz.tmp_basis"); });
         if (ind <= pos) ind = pos + 1;
         if (ind >= pool.index_l) ind = pool.index_l - 1;
+        if (down_max_ind > 0 && ind >= down_max_ind) {
+            printf("[pump-down] early stop ind=%d >= down_max_ind=%ld "
+                   "(csd=%ld, ind_l=%ld, ind_r=%ld)\n",
+                   ind, down_max_ind, pool.CSD, ind_l, ind_r);
+            fflush(stdout);
+            break;
+        }
         hd_timed("shrink", pool.CSD, ind_l, ind_r, "down", [&] { return pool.shrink(BGJ4_SIZE_RATIO * pow(4./3., pool.CSD * .5) - 5); });
 
         if (pool.pwc_manager->num_vec() < 0.7 * (BGJ4_SIZE_RATIO * pow(4./3., pool.CSD * .5) - 5)) {
@@ -1075,7 +1101,12 @@ int task_config_t::_run_bkz() {
         pump_task.max_sieving_dim = bkz_sieving_dim;
         pump_task.enable_dual_hash = bkz_enable_dual_hash;
         pump_task.dual_hash_ratio = bkz_dual_hash_ratio;
+        const bool is_final_bkz_pump =
+            last_pump || (bkz_stop_index != val_not_assigned &&
+                          index + bkz_jump_step >= bkz_stop_index);
         pump_task.enable_down_sieve = 1;
+        pump_task.is_last_pump = is_final_bkz_pump ? 1 : 0;
+        pump_task.pump_jump_step = bkz_jump_step;
         if (pump_task.run() != 0) return -1;
         for (int i = 0; i < hw::ssd_num; i++) {
             char cmd[256];
@@ -1083,8 +1114,7 @@ int task_config_t::_run_bkz() {
             system(cmd);
         }
 
-        if (last_pump || (bkz_stop_index != val_not_assigned &&
-                          index + bkz_jump_step >= bkz_stop_index)) {
+        if (is_final_bkz_pump) {
             if (rename(next_basis_name, output_file) != 0) {
                 perror("BKZ output rename failed");
                 return -1;
