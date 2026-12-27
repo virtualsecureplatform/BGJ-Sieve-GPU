@@ -2764,6 +2764,163 @@ int Pool_hd_t::load(long log_level) {
         }
     }
 
+    // Unified single-file flat pool fast load (.pool/unified.meta + .pool/pool_unified.bin):
+    // zero per-chunk directory scan or open/close syscalls; parallel O_DIRECT pread().
+    unified_pool_meta_t uni_meta{};
+    if (ONE_TIME_IO && read_unified_pool_meta(".pool/unified.meta", &uni_meta)) {
+        if ((long)uni_meta.index_l != index_l || (long)uni_meta.index_r != index_r ||
+            (long)uni_meta.csd != CSD || uni_meta.basis_hash != basis_hash ||
+            uni_meta.num_chunks == 0) {
+            lg_err("[unified-load] metadata mismatch: meta=[%d,%d] csd=%d hash=%lx chunks=%lu vs pool=[%ld,%ld] csd=%ld hash=%lx",
+                   uni_meta.index_l, uni_meta.index_r, uni_meta.csd, (unsigned long)uni_meta.basis_hash,
+                   (unsigned long)uni_meta.num_chunks, index_l, index_r, CSD, (unsigned long)basis_hash);
+            lg_exit();
+            return -1;
+        }
+        const size_t exp_bytes = 4096ULL + (size_t)chunk_max_nvecs * (size_t)(14 + CSD);
+        if (exp_bytes > (size_t)uni_meta.slot_bytes) {
+            lg_err("[unified-load] exp_bytes %zu > meta.slot_bytes %lu", exp_bytes, (unsigned long)uni_meta.slot_bytes);
+            lg_exit();
+            return -1;
+        }
+        if (pwc_manager->unified_fd() < 0) {
+            if (pwc_manager->enable_unified_flat(".pool/pool_unified.bin", (size_t)uni_meta.slot_bytes,
+                                                 pwc_manager->is_unified_read_only(), false) != 0) {
+                lg_exit();
+                return -1;
+            }
+        }
+        const int uni_fd = pwc_manager->unified_fd();
+        const long nchunks = (long)uni_meta.num_chunks;
+        const size_t slot_bytes = (size_t)uni_meta.slot_bytes;
+        const long max_resident_chunks = std::min(nchunks, pwc_manager->max_cached_chunks());
+        const long required_arena_chunks = max_resident_chunks + 256;
+        const long arena_chunks = _ensure_regular_chunk_capacity(required_arena_chunks);
+        if (arena_chunks < required_arena_chunks) {
+            lg_err("[unified-load] host chunk arena growth failed: capacity %ld, required %ld",
+                   arena_chunks, required_arena_chunks);
+            lg_exit();
+            return -1;
+        }
+        auto fl_t0 = std::chrono::steady_clock::now();
+        const size_t hdr_bytes = 12ULL + (size_t)chunk_max_nvecs * sizeof(uint16_t);
+        const size_t hdr_aligned_bytes = ((hdr_bytes + 4095ULL) / 4096ULL) * 4096ULL;
+        const long ram_chunks = pwc_manager->prepare_partial_restore(nchunks);
+        for (int i = 0; i < 65536; i++) score_stat[i] = 0U;
+        std::atomic<long> total_vecs{0};
+        std::atomic<int> failed{0};
+        int nthr = 24;
+        const char *fl_thr_env = getenv("HD_FAST_LOAD_THREADS");
+        if (fl_thr_env && atoi(fl_thr_env) > 0) nthr = atoi(fl_thr_env);
+        pthread_spinlock_t uni_stat_lock;
+        pthread_spin_init(&uni_stat_lock, PTHREAD_PROCESS_SHARED);
+        #pragma omp parallel num_threads(nthr)
+        {
+            std::vector<uint64_t> local_stat(65536, 0);
+            void *raw_hdr = nullptr;
+            if (posix_memalign(&raw_hdr, 4096, hdr_aligned_bytes) != 0) abort();
+            char *hdr_buf = reinterpret_cast<char *>(raw_hdr);
+            #pragma omp for schedule(dynamic, 64)
+            for (long id = 0; id < nchunks; id++) {
+                if (failed.load(std::memory_order_relaxed)) continue;
+                const off_t base_off = (off_t)id * (off_t)slot_bytes;
+                chunk_t *dst_chunk = pwc_manager->partial_restore_slot(id);
+                if (dst_chunk) {
+                    char *meta_data = ((char *)dst_chunk->score) - 12;
+                    size_t off = 0;
+                    while (off < exp_bytes) {
+                        ssize_t n = pread(uni_fd, meta_data + off, exp_bytes - off, base_off + (off_t)off);
+                        if (n < 0 && errno == EINTR) continue;
+                        if (n <= 0) break;
+                        off += (size_t)n;
+                    }
+                    if (off < 4096ULL + (size_t)chunk_max_nvecs * 14ULL ||
+                        *((uint8_t *)(&meta_data[10])) != index_l ||
+                        *((uint8_t *)(&meta_data[11])) != index_r ||
+                        *((uint64_t *)(&meta_data[2])) != basis_hash) {
+                        failed.store(1);
+                        continue;
+                    }
+                    uint16_t disk_cnt = *((uint16_t *)(&meta_data[0]));
+                    if (disk_cnt == 0 || disk_cnt > chunk_max_nvecs) {
+                        failed.store(1);
+                        continue;
+                    }
+                    int read_vecs = (int)((off - 4096ULL - (size_t)chunk_max_nvecs * 14ULL) / (size_t)CSD);
+                    if (read_vecs > chunk_max_nvecs) read_vecs = chunk_max_nvecs;
+                    if (read_vecs < chunk_max_nvecs) {
+                        memset(dst_chunk->norm + read_vecs, 0, (chunk_max_nvecs - read_vecs) * sizeof(int32_t));
+                        memset(dst_chunk->score + read_vecs, 0, (chunk_max_nvecs - read_vecs) * sizeof(uint16_t));
+                    }
+                    dst_chunk->size = 0;
+                    for (int j = 0; j < read_vecs; j++) {
+                        if (dst_chunk->score[j]) dst_chunk->size++;
+                    }
+                    if (dst_chunk->size != disk_cnt) {
+                        failed.store(1);
+                        continue;
+                    }
+                    _normalize_chunk(dst_chunk, CSD);
+                    for (int j = 0; j < dst_chunk->size; j++) local_stat[dst_chunk->score[j]]++;
+                    total_vecs.fetch_add(dst_chunk->size, std::memory_order_relaxed);
+                } else {
+                    size_t off = 0;
+                    while (off < hdr_aligned_bytes) {
+                        ssize_t n = pread(uni_fd, hdr_buf + off, hdr_aligned_bytes - off, base_off + (off_t)off);
+                        if (n < 0 && errno == EINTR) continue;
+                        if (n <= 0) break;
+                        off += (size_t)n;
+                    }
+                    if (off < hdr_bytes ||
+                        *((uint8_t *)(&hdr_buf[10])) != index_l ||
+                        *((uint8_t *)(&hdr_buf[11])) != index_r ||
+                        *((uint64_t *)(&hdr_buf[2])) != basis_hash) {
+                        failed.store(1);
+                        continue;
+                    }
+                    uint16_t disk_cnt = *((uint16_t *)(&hdr_buf[0]));
+                    if (disk_cnt == 0 || disk_cnt > chunk_max_nvecs) {
+                        failed.store(1);
+                        continue;
+                    }
+                    const uint16_t *sc = (const uint16_t *)(hdr_buf + 12);
+                    int nonzero = 0;
+                    for (int j = 0; j < chunk_max_nvecs; j++) {
+                        if (sc[j]) { local_stat[sc[j]]++; nonzero++; }
+                    }
+                    if (nonzero != disk_cnt) {
+                        failed.store(1);
+                        continue;
+                    }
+                    pwc_manager->set_partial_disk_size(id, disk_cnt);
+                    total_vecs.fetch_add(disk_cnt, std::memory_order_relaxed);
+                }
+            }
+            free(raw_hdr);
+            pthread_spin_lock(&uni_stat_lock);
+            for (int s = 0; s < 65536; s++) score_stat[s] += local_stat[s];
+            pthread_spin_unlock(&uni_stat_lock);
+        }
+        pthread_spin_destroy(&uni_stat_lock);
+        if (!failed.load()) {
+            pwc_manager->publish_partial_restore();
+            double fl_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - fl_t0).count();
+            double gb = ((double)ram_chunks * (double)exp_bytes +
+                         (double)(nchunks - ram_chunks) * (double)hdr_aligned_bytes) / 1e9;
+            fprintf(stderr, "[unified-load] %ld chunks (%ld ram + %ld disk, %ld vecs, %.2f GB read) in %.2fs (%.2f GB/s, %d threads, ro=%d)\n",
+                    nchunks, ram_chunks, nchunks - ram_chunks, total_vecs.load(), gb, fl_s,
+                    gb / (fl_s > 1e-6 ? fl_s : 1e-6), nthr, (int)pwc_manager->is_unified_read_only());
+            lg_info("%ld vectors unified-loaded to %ld chunks (%ld ram) in %.2fs (%.2f GB/s)",
+                    total_vecs.load(), nchunks, ram_chunks, fl_s, gb / (fl_s > 1e-6 ? fl_s : 1e-6));
+            lg_exit();
+            return 0;
+        }
+        fprintf(stderr, "[unified-load] verification failed; aborting\n");
+        pwc_manager->abort_partial_restore();
+        lg_exit();
+        return -1;
+    }
+
     constexpr uint32_t _id_processing = 0x80000000;
 
     std::vector<std::string> wrong_name;

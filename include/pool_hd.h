@@ -965,13 +965,16 @@ struct pwc_manager_tmpl {
     bool _eager_zone1_sync = __eager_zone1_sync_env();
     long _max_parallel_sync_chunks = pwc_max_parallel_sync_chunks;
     // Flat pre-allocated spill backing file (HD_PWC_SPILL_FLAT=1 / HD_BWC_SPILL_FLAT=1)
-    // to avoid per-chunk XFS open()/ftruncate()/close() overhead during sieving.
+    // or unified single-file flat pool (HD_PWC_UNIFIED_FLAT=1, deterministic
+    // slot = chunk_id, 100% raw int8_t, zero per-chunk files, 1.0x peak disk).
     int _spill_flat_fd = -1;
     char _spill_flat_path[128] = {};
     size_t _flat_slot_bytes = 0;
     int32_t *_flat_slot = nullptr;
     std::atomic<int32_t> _flat_next_slot{0};
     bool _flat_ephemeral = false;
+    bool _unified_flat = false;
+    bool _unified_read_only = false;
     std::atomic<long> _num_dirty_cached{0};
     pthread_spinlock_t _flat_slot_lock;
     std::vector<int32_t> _flat_free_slots;
@@ -993,6 +996,14 @@ struct pwc_manager_tmpl {
         pthread_spin_unlock(&_flat_slot_lock);
     }
     void enable_flat_spill(const char *path, bool ephemeral);
+    public:
+    int enable_unified_flat(const char *path, size_t slot_bytes_override, bool read_only, bool truncate_new);
+    bool is_unified_flat() const { return _unified_flat; }
+    bool is_unified_read_only() const { return _unified_read_only; }
+    void set_unified_read_only(bool ro) { _unified_read_only = ro; }
+    int unified_fd() const { return _unified_flat ? _spill_flat_fd : -1; }
+    size_t flat_slot_bytes() const { return _flat_slot_bytes; }
+    protected:
     // Bucket chunks contain only exact int8 vectors and int32 norms.  Pool and
     // solution chunks retain score/u as well.
     bool _compact_vec_norm;
@@ -1226,6 +1237,51 @@ inline void pool_logger_t::report(const char *keyfunc) {
 
 #include <unistd.h>
 #include <fcntl.h>
+
+struct unified_pool_meta_t {
+    static constexpr uint64_t kMagic = 0x504F4F4C554E4931ULL; // "POOLUNI1"
+    uint64_t magic = 0;
+    uint64_t basis_hash = 0;
+    uint64_t num_chunks = 0;
+    uint64_t slot_bytes = 0;
+    int32_t  index_l = 0;
+    int32_t  index_r = 0;
+    int32_t  csd = 0;
+    uint32_t flags = 0;
+    uint64_t reserved[2] = {};
+};
+
+inline bool read_unified_pool_meta(const char *path, unified_pool_meta_t *out) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return false;
+    unified_pool_meta_t m{};
+    size_t n = fread(&m, sizeof(m), 1, fp);
+    fclose(fp);
+    if (n != 1 || m.magic != unified_pool_meta_t::kMagic || m.slot_bytes == 0 ||
+        (m.slot_bytes & 4095ULL) != 0) {
+        return false;
+    }
+    if (out) *out = m;
+    return true;
+}
+
+inline bool write_unified_pool_meta(const char *path, const unified_pool_meta_t &m) {
+    char tmp_path[256];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
+    int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return false;
+    size_t off = 0;
+    const char *buf = reinterpret_cast<const char *>(&m);
+    while (off < sizeof(m)) {
+        ssize_t w = write(fd, buf + off, sizeof(m) - off);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) { close(fd); unlink(tmp_path); return false; }
+        off += (size_t)w;
+    }
+    if (fsync(fd) != 0) { close(fd); unlink(tmp_path); return false; }
+    if (close(fd) != 0) { unlink(tmp_path); return false; }
+    return rename(tmp_path, path) == 0;
+}
 
 int _normalize_chunk(chunk_t *chunk, int CSD);
 
@@ -1590,8 +1646,10 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__load_chunk(long chu
         if (!_compact_vec_norm)
             memset(dst_chunk->score, 0, Pool_hd_t::chunk_max_nvecs * sizeof(uint16_t));
     } else if (!hbm_loaded) {
-        const int32_t flat_slot = (_spill_flat_fd >= 0 && _flat_slot)
-            ? __atomic_load_n(&_flat_slot[chunk_id], __ATOMIC_ACQUIRE) : -1;
+        const long flat_slot = (_spill_flat_fd >= 0)
+            ? (_unified_flat ? chunk_id
+                             : (_flat_slot ? (long)__atomic_load_n(&_flat_slot[chunk_id], __ATOMIC_ACQUIRE) : -1L))
+            : -1L;
         int fd = -1;
         int read_bytes = 0;
         bool open_ok = false;
@@ -1760,25 +1818,34 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__sync_chunk(long chu
     // flushes and waste the scarce HBM tier.  Dirty synchronization retains
     // its disk safety copy; the subsequent clean eviction is cached in HBM.
     const bool hbm_stored = false;
-    const bool use_flat_write = !hbm_stored && _spill_flat_fd >= 0 && _flat_slot &&
-                                (_flat_ephemeral || !_draining_sync.load(std::memory_order_relaxed));
+    if (_unified_flat && _unified_read_only) {
+        fprintf(stderr, "[Error] attempted sync write to read-only unified flat pool (chunk=%ld)\n", chunk_id);
+        abort();
+    }
+    const bool use_flat_write = !hbm_stored && _spill_flat_fd >= 0 &&
+                                (_unified_flat || (_flat_slot && (_flat_ephemeral || !_draining_sync.load(std::memory_order_relaxed))));
     if (use_flat_write) {
-        int32_t slot = __atomic_load_n(&_flat_slot[chunk_id], __ATOMIC_ACQUIRE);
-        if (slot < 0) slot = __alloc_flat_slot();
+        long slot = _unified_flat ? chunk_id : (long)__atomic_load_n(&_flat_slot[chunk_id], __ATOMIC_ACQUIRE);
+        if (!_unified_flat && slot < 0) slot = (long)__alloc_flat_slot();
         const size_t io_bytes = 4096ULL + (size_t)Pool_hd_t::chunk_max_nvecs *
                                           (size_t)(stored_fields_nbytes + _pool->CSD);
+        if (io_bytes > _flat_slot_bytes) {
+            fprintf(stderr, "[Error] flat chunk io_bytes %zu exceeds slot_bytes %zu (chunk=%ld, CSD=%ld)\n",
+                    io_bytes, _flat_slot_bytes, chunk_id, _pool ? _pool->CSD : -1L);
+            abort();
+        }
         const off_t base_off = (off_t)slot * (off_t)_flat_slot_bytes;
         size_t sent = 0;
         while (sent < io_bytes) {
             ssize_t w = pwrite(_spill_flat_fd, meta_data + sent, io_bytes - sent, base_off + (off_t)sent);
             if (w < 0 && errno == EINTR) continue;
             if (w <= 0) {
-                lg_err("flat pwrite chunk %lx slot %d failed: %s", chunk_id, slot, strerror(errno));
+                lg_err("flat pwrite chunk %lx slot %ld failed: %s", chunk_id, slot, strerror(errno));
                 abort();
             }
             sent += (size_t)w;
         }
-        __atomic_store_n(&_flat_slot[chunk_id], slot, __ATOMIC_RELEASE);
+        if (!_unified_flat) __atomic_store_n(&_flat_slot[chunk_id], (int32_t)slot, __ATOMIC_RELEASE);
     } else {
         int fd = -1;
         if (!hbm_stored)
@@ -2001,12 +2068,16 @@ template <class logger_t> pwc_manager_tmpl<logger_t>::pwc_manager_tmpl(long load
 template <class logger_t> pwc_manager_tmpl<logger_t>::~pwc_manager_tmpl() {
     _syncing_pool.wait_work();
     _loading_pool.wait_work();
-    if ((_hbm_pool_tier && _pwc_hbm_writeback_enabled()) || (_spill_flat_fd >= 0 && !_flat_ephemeral)) flush();
+    if (_unified_flat) {
+        if (!_unified_read_only && _num_chunks > 0) flush();
+    } else if ((_hbm_pool_tier && _pwc_hbm_writeback_enabled()) || (_spill_flat_fd >= 0 && !_flat_ephemeral)) {
+        flush();
+    }
     __free_all();
     if (_spill_flat_fd >= 0) {
         close(_spill_flat_fd);
         _spill_flat_fd = -1;
-        if (_spill_flat_path[0]) unlink(_spill_flat_path);
+        if (!_unified_flat && _spill_flat_path[0]) unlink(_spill_flat_path);
     }
     free(_flat_slot);
     _flat_slot = nullptr;
@@ -2140,6 +2211,42 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::enable_flat_spill(con
     }
 }
 
+template <class logger_t> int pwc_manager_tmpl<logger_t>::enable_unified_flat(
+        const char *path, size_t slot_bytes_override, bool read_only, bool truncate_new) {
+    if (!ONE_TIME_IO) {
+        fprintf(stderr, "[Error] unified flat pool requires ONE_TIME_IO=1\n");
+        return -1;
+    }
+    if (_spill_flat_fd >= 0) {
+        if (_unified_flat) return 0;
+        fprintf(stderr, "[Error] cannot enable unified flat pool after flat spill is already open\n");
+        return -1;
+    }
+    snprintf(_spill_flat_path, sizeof(_spill_flat_path), "%s", path);
+    int flags = read_only ? O_RDONLY : (O_RDWR | O_CREAT | (truncate_new ? O_TRUNC : 0));
+    _spill_flat_fd = open(_spill_flat_path, flags | O_DIRECT, 0644);
+    if (_spill_flat_fd < 0) {
+        _spill_flat_fd = open(_spill_flat_path, flags, 0644);
+    }
+    if (_spill_flat_fd < 0) {
+        perror("[Error] failed to open unified flat pool file");
+        return -1;
+    }
+    const size_t stored_fields_nbytes = _compact_vec_norm ? 4ULL : 14ULL;
+    const size_t default_slot_bytes =
+        ((4096ULL + (size_t)Pool_hd_t::chunk_max_nvecs *
+          (stored_fields_nbytes + (size_t)Pool_hd_t::host_vec_nbytes) + 4095ULL) / 4096ULL) * 4096ULL;
+    _flat_slot_bytes = slot_bytes_override ? slot_bytes_override : default_slot_bytes;
+    _flat_slot = nullptr;
+    _flat_ephemeral = false;
+    _unified_flat = true;
+    _unified_read_only = read_only;
+    fprintf(stderr, "[pwc] unified single-file flat pool enabled: %s (slot=%zu B, ro=%d, max_sync=%ld, eager_z1=%d, pin_prefix=%d)\n",
+            _spill_flat_path, _flat_slot_bytes, (int)read_only,
+            _max_parallel_sync_chunks, (int)_eager_zone1_sync, (int)_pin_prefix);
+    return 0;
+}
+
 template <class logger_t> int pwc_manager_tmpl<logger_t>::set_pool(Pool_hd_t *pool) {
     this->_pool = pool;
     this->_hbm_pool_tier = true;
@@ -2165,9 +2272,21 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::set_pool(Pool_hd_t *po
         long ms = atol(ms_env);
         if (ms >= 1 && ms <= 64) _max_parallel_sync_chunks = ms;
     }
-    const char *flat_env = getenv("HD_PWC_SPILL_FLAT");
-    if (ONE_TIME_IO && flat_env && atoi(flat_env) != 0 && _spill_flat_fd < 0) {
-        enable_flat_spill(".pool/.spill_flat.bin", false);
+    unified_pool_meta_t existing_meta{};
+    const bool has_unified_meta = read_unified_pool_meta(".pool/unified.meta", &existing_meta);
+    const char *unified_env = getenv("HD_PWC_UNIFIED_FLAT");
+    const bool want_unified = has_unified_meta || (unified_env && atoi(unified_env) != 0);
+    if (ONE_TIME_IO && want_unified && _spill_flat_fd < 0) {
+        const size_t slot_override = has_unified_meta ? (size_t)existing_meta.slot_bytes : 0ULL;
+        const bool trunc_new = !has_unified_meta && !_unified_read_only;
+        if (enable_unified_flat(".pool/pool_unified.bin", slot_override, _unified_read_only, trunc_new) != 0) {
+            return -1;
+        }
+    } else {
+        const char *flat_env = getenv("HD_PWC_SPILL_FLAT");
+        if (ONE_TIME_IO && flat_env && atoi(flat_env) != 0 && _spill_flat_fd < 0) {
+            enable_flat_spill(".pool/.spill_flat.bin", false);
+        }
     }
     return 0;
 }
@@ -2410,7 +2529,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release_del(long chunk
             _cached_chunks[_chunk_status[chunk_id] & _ck_cache_id_mask].id = -1;
             pthread_spin_unlock(&_cached_chunks_lock);
         }
-        if (!(_flat_ephemeral && _spill_flat_fd >= 0)) {
+        if (!((_flat_ephemeral || _unified_flat) && _spill_flat_fd >= 0)) {
             char chunk_filename[256];
             #if MULTI_SSD
             snprintf(chunk_filename, sizeof(chunk_filename), "%s/%s/%s%06lx", _dir, hw::ssd_name(chunk_id), _pfx, chunk_id);
@@ -2448,7 +2567,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::release_del(long chunk
             _cached_chunks[_chunk_status[chunk_id] & _ck_cache_id_mask].id = -1;
             pthread_spin_unlock(&_cached_chunks_lock);
         }
-        if (!(_flat_ephemeral && _spill_flat_fd >= 0)) {
+        if (!((_flat_ephemeral || _unified_flat) && _spill_flat_fd >= 0)) {
             char chunk_filename[256];
             #if MULTI_SSD
             snprintf(chunk_filename, sizeof(chunk_filename), "%s/%s/%s%06lx", _dir, hw::ssd_name(chunk_id), _pfx, chunk_id);
@@ -2490,6 +2609,7 @@ template <class logger_t> void pwc_manager_tmpl<logger_t>::__drain_sync_queue() 
 }
 
 template <class logger_t> int pwc_manager_tmpl<logger_t>::flush() {
+    if (_unified_flat && _unified_read_only) return 0;
     // Caller must quiesce mutating workers. Persist resident dirty chunks,
     // then page authoritative HBM and flat-spill copies through the same disk serializer.
     const bool prev_drain = _draining_sync.exchange(true);
@@ -2497,7 +2617,7 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::flush() {
         (getenv("HD_FAIL_ON_SPILL") && atoi(getenv("HD_FAIL_ON_SPILL")));
     if (writeback) _force_disk_flush.store(true);
     if (_lazy_sync) __drain_sync_queue();
-    if (_spill_flat_fd >= 0 && _flat_slot && !_flat_ephemeral) {
+    if (_spill_flat_fd >= 0 && _flat_slot && !_flat_ephemeral && !_unified_flat) {
         // Flush flat-spill chunks in descending slot order and shrink
         // .spill_flat.bin via ftruncate() every 2,048 chunks (~2.7 GiB).
         // This reclaims NVMe space incrementally so peak disk usage during
@@ -2549,6 +2669,47 @@ template <class logger_t> int pwc_manager_tmpl<logger_t>::flush() {
         }
         __drain_sync_queue();
         _force_disk_flush.store(false);
+    }
+    if (_unified_flat && !_unified_read_only && _spill_flat_fd >= 0 && _pool && _num_chunks > 0) {
+        // Ensure any deleted hole has a zeroed 4096-byte header on disk.
+        void *zero_page = nullptr;
+        for (long id = 0; id < _num_chunks; ++id) {
+            if (_chunk_status[id] != _ck_size_mask) continue;
+            if (!zero_page) {
+                if (posix_memalign(&zero_page, 4096, 4096) != 0) abort();
+                memset(zero_page, 0, 4096);
+            }
+            const off_t off = (off_t)id * (off_t)_flat_slot_bytes;
+            if (pwrite(_spill_flat_fd, zero_page, 4096, off) != 4096) {
+                perror("[Error] unified flat zero-hole pwrite failed");
+                abort();
+            }
+        }
+        if (zero_page) free(zero_page);
+        const off_t target_len = (off_t)_num_chunks * (off_t)_flat_slot_bytes;
+        if (ftruncate(_spill_flat_fd, target_len) != 0) {
+            perror("[Error] unified flat ftruncate failed");
+            abort();
+        }
+        if (fdatasync(_spill_flat_fd) != 0) {
+            perror("[Warning] unified flat fdatasync failed");
+        }
+        unified_pool_meta_t meta{};
+        meta.magic = unified_pool_meta_t::kMagic;
+        meta.basis_hash = _pool->basis_hash;
+        meta.num_chunks = (uint64_t)_num_chunks;
+        meta.slot_bytes = (uint64_t)_flat_slot_bytes;
+        meta.index_l = (int32_t)_pool->index_l;
+        meta.index_r = (int32_t)_pool->index_r;
+        meta.csd = (int32_t)_pool->CSD;
+        meta.flags = 0;
+        if (!write_unified_pool_meta(".pool/unified.meta", meta)) {
+            perror("[Error] write_unified_pool_meta failed");
+            abort();
+        }
+        fprintf(stderr, "[pwc] unified flat flush: %ld chunks (%.2f GB) synced to %s (CSD=%ld [%ld,%ld])\n",
+                _num_chunks, (double)target_len / 1e9, _spill_flat_path,
+                _pool->CSD, _pool->index_l, _pool->index_r);
     }
     _draining_sync.store(prev_drain);
     return 0;

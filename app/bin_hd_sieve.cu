@@ -511,6 +511,19 @@ int _file_chunk000000(char *filename, const char *dirname) {
 }
 
 int _get_real_context(int *ind_l, int *ind_r, uint64_t &hash) {
+    unified_pool_meta_t uni_meta{};
+    if (read_unified_pool_meta(".pool/unified.meta", &uni_meta)) {
+        struct stat st{};
+        if (stat(".pool/pool_unified.bin", &st) != 0) {
+            fprintf(stderr, "Unified pool metadata exists but .pool/pool_unified.bin is missing\n");
+            return -1;
+        }
+        *ind_l = uni_meta.index_l;
+        *ind_r = uni_meta.index_r;
+        hash = uni_meta.basis_hash;
+        return 0;
+    }
+
     char dirname[256];
     snprintf(dirname, sizeof(dirname), ".pool/%s", hw::ssd_name(0));
 
@@ -661,8 +674,10 @@ int task_config_t::_run_final_sieve() {
     }
 
     const char *skip_chk = getenv("HD_SKIP_LOAD_CHECK");
-    if (skip_chk && atoi(skip_chk) != 0) {
-        fprintf(stderr, "[load] skipping redundant pool.check() (HD_SKIP_LOAD_CHECK=1)\n");
+    if ((skip_chk && atoi(skip_chk) != 0) ||
+        (!need_sample && pool.pwc_manager->is_unified_flat() && getenv("HD_RESUME_COMPLETED_CSD"))) {
+        fprintf(stderr, "[load] skipping redundant pool.check() (%s)\n",
+                (skip_chk && atoi(skip_chk) != 0) ? "HD_SKIP_LOAD_CHECK=1" : "unified-load resume");
     } else {
         pool.check(3);
     }
@@ -1023,6 +1038,9 @@ int task_config_t::_run_dual_hash() {
     }
 
     Pool_hd_t pool(&L);
+    if (read_unified_pool_meta(".pool/unified.meta", nullptr)) {
+        pool.pwc_manager->set_unified_read_only(true);
+    }
     if (pool.set_sieving_context(real_ind_l, real_ind_r)) return -1;
     pool.set_boost_depth(0);
 
@@ -1036,8 +1054,9 @@ int task_config_t::_run_dual_hash() {
     pool.load(3);
 
     const char *skip_chk = getenv("HD_SKIP_LOAD_CHECK");
-    if (skip_chk && atoi(skip_chk) != 0) {
-        fprintf(stderr, "[load] skipping redundant pool.check() (HD_SKIP_LOAD_CHECK=1)\n");
+    if ((skip_chk && atoi(skip_chk) != 0) || pool.pwc_manager->is_unified_flat()) {
+        fprintf(stderr, "[load] skipping redundant pool.check() (%s)\n",
+                (skip_chk && atoi(skip_chk) != 0) ? "HD_SKIP_LOAD_CHECK=1" : "unified-load dh");
     } else {
         pool.check(3);
     }
