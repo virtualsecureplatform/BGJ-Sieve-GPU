@@ -939,17 +939,25 @@ int task_config_t::_run_local_pump() {
     if (const char *env = getenv("HD_BKZ_DH_MAX_IND")) {
         dh_max_ind = atol(env);
     }
+    long dh_min_esd = 18;
+    if (const char *env = getenv("HD_BKZ_DH_MIN_ESD")) {
+        dh_min_esd = atol(env);
+    }
 
     int ind = 0;
     while (pool.CSD >= 60) {
         long pos = -1;
-        const bool use_dh_here = enable_dual_hash && (dh_max_ind <= 0 || ind < dh_max_ind);
+        const long dh_esd_here = pool.index_l - ind;
+        const bool use_dh_here = enable_dual_hash &&
+                                 (dh_max_ind <= 0 || ind < dh_max_ind) &&
+                                 (dh_min_esd <= 0 || dh_esd_here >= dh_min_esd) &&
+                                 (dh_esd_here <= boost_data_t::max_boost_dim);
         if (use_dh_here) {
             double dh_expect_time = enable_down_sieve ? (last_sieve_time * dual_hash_ratio * 1e-3) : 
                                                         (pow(10.0, pool.CSD * 0.1 - 11.4) * (pool.index_l - ind) / 32.0);
             printf("[pump-down] begin dh_insert csd=%ld ind=%d target_index=%ld "
-                   "ESD=%d ratio=%ld expect_seconds=%.2f\n",
-                   pool.CSD, ind, pool.index_l - ind, pool.ESD,
+                   "ESD=%ld ratio=%ld expect_seconds=%.2f\n",
+                   pool.CSD, ind, dh_esd_here, pool.ESD,
                    dual_hash_ratio, dh_expect_time);
             fflush(stdout);
             hd_timed("dh_insert", pool.CSD, ind_l, ind_r, "down", [&] { return pool.dh_insert(ind++, 1.2, dh_expect_time, &pos); });
